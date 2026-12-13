@@ -23,6 +23,8 @@ import {
   RotateCcw,
   UserRound,
   RefreshCw,
+  Sun,
+  Moon,
 } from 'lucide'
 import '@fontsource-variable/manrope'
 import './styles.css'
@@ -30,6 +32,7 @@ import {
   createAttempt,
   check,
   complete,
+  grade,
   updateMistakes,
   merge,
 } from './engine.js'
@@ -288,6 +291,36 @@ function go(i, m = 'home') {
   paint()
   window.scrollTo(0, 0)
 }
+const themeColor = document.querySelector('meta[name="theme-color"]')
+function updateThemeColor() {
+  themeColor.content = getComputedStyle(document.documentElement)
+    .getPropertyValue('--page')
+    .trim()
+}
+updateThemeColor()
+function themeButton() {
+  const dark = document.documentElement.dataset.theme === 'dark'
+  const label = dark ? 'Включить светлую тему' : 'Включить тёмную тему'
+  function toggle() {
+    const next = dark ? 'light' : 'dark'
+    document.documentElement.dataset.theme = next
+    try {
+      localStorage.setItem('wwtest:theme', next)
+    } catch {
+      // В приватном режиме переключатель работает до перезагрузки.
+    }
+    updateThemeColor()
+    paint()
+  }
+  return html`<button
+    class="theme-toggle"
+    aria-label=${label}
+    title=${label}
+    @click=${toggle}
+  >
+    ${icon(dark ? Sun : Moon, 21)}
+  </button>`
+}
 function paint() {
   const active = tab === 0 && mode === 'quiz'
   render(
@@ -307,10 +340,13 @@ function paint() {
                 </button>`,
             )}
           </nav>
-          <button class="login" @click=${auth}>
-            ${user ? icon(UserRound) : html`<img src="./google.svg" alt="" />`}
-            ${user ? 'Аккаунт' : 'Войти'}
-          </button>
+          <div class="account-tools">
+            ${themeButton()}
+            <button class="login" @click=${auth}>
+              ${user ? icon(UserRound) : html`<img src="./google.svg" alt="" />`}
+              ${user ? 'Аккаунт' : 'Войти'}
+            </button>
+          </div>
         </div>
       </header>
       <main class="wrap ${active || mode === 'result' ? 'narrow' : ''}">
@@ -580,26 +616,26 @@ function quiz() {
     </div>
   </section>`
 }
-function grading() {
+function grading(current) {
   return html`<p>
       Процент = число верных ответов / число вопросов × 100. Оценка определяется
       до округления. Шкала тренировочная.
     </p>
     <div class="grades">
-      ${scale.map(([letter, min], i) => html`<div><strong>${letter}</strong><br />${i === scale.length - 1 ? 'ниже ' + scale[i - 1][1] : 'от ' + min}%</div>`)}
+      ${scale.map(([mark, min], i) => html`<div class=${mark === current ? 'earned' : nothing}><strong>${mark}</strong><br />${i === scale.length - 1 ? 'ниже ' + scale[i - 1][1] : 'от ' + min}%</div>`)}
     </div>`
 }
 function results() {
   return html`<section class="panel">
     <div class="summary">
-      <b>${result.letter}</b>
+      <div class="score"><span>Оценка</span><b>${result.mark}</b></div>
       <div>
         <h2>${format(result.percent)}%</h2>
         Верно — ${result.correct} из ${result.total} · Ошибок — ${result.wrong}
       </div>
     </div>
     <h3>Тренировочная шкала</h3>
-    ${grading()}
+    ${grading(result.mark)}
     <div class="row">
       <button class="primary" @click=${() => go(0)}>
         К тестам ${icon(ArrowRight)}
@@ -676,7 +712,10 @@ function historyPage() {
               >
             </div>
             <div>Верно — ${r.correct} · Ошибок — ${r.wrong}</div>
-            <strong>${format(r.percent)}% · ${r.letter}</strong>
+            <strong
+              >${format(r.percent)}% · оценка
+              ${grade(r.correct, r.total).mark}</strong
+            >
           </div>
           ${
             r.errors.length

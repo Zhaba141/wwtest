@@ -42,8 +42,8 @@ export function grade(correct, total) {
   if (!Number.isInteger(total) || total < 1 || correct < 0 || correct > total)
     throw Error('Некорректный результат')
   const percent = (correct / total) * 100
-  const letter = scale.find(([, min]) => correct * 100 >= min * total)[0]
-  return { correct, total, wrong: total - correct, percent, letter }
+  const mark = scale.find(([, min]) => correct * 100 >= min * total)[0]
+  return { correct, total, wrong: total - correct, percent, mark }
 }
 
 export function complete(attempt) {

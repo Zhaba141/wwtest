@@ -4,7 +4,19 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#f8f8fc" />
-    <meta name="description" content="Тренажёр для подготовки к сессии. Решайте тесты, читайте объяснения, повторяйте ошибки и сверяйтесь с конспектом." />
+    <script>
+      // Выбираем тему до первой отрисовки страницы.
+      let dark = matchMedia('(prefers-color-scheme: dark)').matches
+      try {
+        const choice = localStorage.getItem('wwtest:theme')
+        if (choice === 'light' || choice === 'dark') dark = choice === 'dark'
+      } catch {}
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+    </script>
+    <meta
+      name="description"
+      content="Тренажёр для подготовки к сессии. Решайте тесты, читайте объяснения, повторяйте ошибки и сверяйтесь с конспектом."
+    />
     <title>Зачёт · Подготовка к сессии</title>
     <link rel="icon" href="./logo.svg" />
   </head>

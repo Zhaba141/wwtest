@@ -56,18 +56,23 @@ test('Выбор без повторов и проверка после пере
   }
 })
 test('Границы без округления и незавершённая попытка', () => {
-  for (const [n, l] of [
-    [0, 'F'],
-    [59, 'F'],
-    [60, 'D'],
-    [70, 'C'],
-    [80, 'B'],
-    [90, 'A'],
-    [100, 'A'],
+  for (const [n, mark] of [
+    [0, 2],
+    [49, 2],
+    [50, 3],
+    [69, 3],
+    [70, 4],
+    [89, 4],
+    [90, 5],
+    [100, 5],
   ])
-    assert.equal(grade(n, 100).letter, l)
+    assert.equal(grade(n, 100).mark, mark)
+  assert.equal(grade(12, 25).mark, 2)
+  assert.equal(grade(13, 25).mark, 3)
+  assert.equal(grade(25, 50).mark, 3)
+  assert.equal(grade(1, 1).mark, 5)
   assert.equal(grade(2, 3).percent, (2 / 3) * 100)
-  assert.equal(grade(134, 150).letter, 'B')
+  assert.equal(grade(134, 150).mark, 4)
   assert.throws(() => complete(createAttempt(bank, 25)))
 })
 test('Снятие только в повторении, сохранение истории и защита от устаревших данных', () => {
