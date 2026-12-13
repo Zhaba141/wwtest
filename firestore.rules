@@ -1,0 +1,15 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/subjects/{subject}/{kind}/{record} {
+      function owner() {
+        return request.auth != null && request.auth.uid == uid
+          && kind in ['history', 'mistakes'];
+      }
+      allow read, delete: if owner();
+      allow create, update: if owner() && request.resource.data.time is int
+        && ((kind == 'mistakes' && request.resource.data.active is bool)
+          || (kind == 'history' && request.resource.data.id == record));
+    }
+  }
+}
