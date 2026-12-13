@@ -15,11 +15,11 @@ npm run dev
 
 ## GitHub Pages
 
-1. В [Settings → Pages](https://github.com/Zhaba141/wwtest/settings/pages) выберите **Source → GitHub Actions**.
-2. Отправьте проект в ветку `main` вместе с `.github/workflows/pages.yml`. Если файлы уже загружены, выберите **Actions → Publish Pages → Run workflow → main**.
-3. Дождитесь успешного шага Publish to GitHub Pages. Адрес проекта — [zhaba141.github.io/wwtest/](https://zhaba141.github.io/wwtest/). Следующие изменения в main запустят тесты, сборку и публикацию автоматически.
+[Открыть тренажёр](https://zhaba141.github.io/wwtest/). Сайт публикуется из ветки `gh-pages`, путь `/ (root)`. В этом репозитории источник уже настроен в [Settings → Pages](https://github.com/Zhaba141/wwtest/settings/pages).
 
-Для разовой публикации без Node.js можно разместить содержимое готовой сборки в корне ветки `gh-pages` и выбрать в Pages **Deploy from a branch → gh-pages → / (root)**. Для автоматических обновлений используйте основной вариант.
+1. Отправьте изменения в ветку `main`. Сценарий [Publish Pages](.github/workflows/pages.yml) установит зависимости, проверит банк и логику тестов, соберёт проект и запустит браузерные проверки.
+2. После успешных проверок отдельное задание обновит файлы в `gh-pages` и запросит публикацию через Pages API. В этой ветке хранится только сборка. Вносите правки в исходники в `main`.
+3. Статус проверяйте в [Actions](https://github.com/Zhaba141/wwtest/actions). За успешным Publish Pages следует системная сборка Pages. Для повторного запуска выберите **Publish Pages → Run workflow → main**.
 
 ## Прогресс и проверка
 
