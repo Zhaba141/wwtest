@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 260" fill="none" stroke="#241e38" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <g id="ring">
+      <circle r="4.5" fill="#241e38"/>
+      <path d="M0 0C-8-6-30-2-25 7L-22 9" stroke-width="8"/>
+      <path d="M0 0C-8-6-30-2-25 7L-22 9" stroke="#a88dff" stroke-width="3"/>
+    </g>
+    <g id="palm">
+      <path d="M73 170Q90 208 114 167" stroke-width="11"/>
+      <path fill="#fffdfa" d="M82 155Q78 140 70 137Q61 135 65 148L49 144Q31 136 32 146Q23 148 30 157Q30 166 52 174L67 177Z"/>
+      <path d="M32 146L47 153M30 157L44 163M65 148Q57 149 57 158" stroke-width="2.6"/>
+      <rect x="58" y="158" width="34" height="14" rx="7" fill="white" transform="rotate(-43 75 165)"/>
+    </g>
+    <g id="question">
+      <path fill="#8867fa" d="M-20-9C-20-37 23-37 23-11C23 4 8 5 8 15H-6C-6-4 8-2 8-11C8-20-5-20-6-9Z"/>
+      <circle cx="1" cy="29" r="7" fill="#ffd95a"/>
+    </g>
+  </defs>
+  <ellipse fill="#b7a2ff" opacity=".28" stroke="none" cx="180" cy="145" rx="157" ry="98"/>
+  <ellipse fill="#9e85f6" opacity=".55" stroke="none" cx="180" cy="237" rx="87" ry="7"/>
+  <use href="#question" transform="translate(277 58) rotate(19)"/>
+  <use href="#question" transform="translate(63 64) rotate(-22) scale(.66)"/>
+  <path d="M130 14Q132 29 143 30Q132 32 130 46Q128 32 116 30Q128 28 130 14ZM316 92Q318 103 326 105Q318 106 316 118Q314 106 305 105Q314 103 316 92Z" fill="#ffdb62" stroke-width="3"/>
+  <path d="M55 117L41 103M50 126L30 121M262 111L274 101M268 119L282 116" stroke="#9878ff" stroke-width="5"/>
+  <use href="#palm"/>
+  <use href="#palm" transform="translate(360) scale(-1 1)"/>
+  <g transform="rotate(-8 180 140)">
+    <rect x="121" y="68" width="137" height="152" rx="14" fill="#8966ff"/>
+    <rect x="114" y="61" width="137" height="152" rx="14" fill="#fffdfa"/>
+    <path d="M245 80V187Q245 206 224 206H127" stroke="#e5ddfb" stroke-width="7"/>
+    <path d="M144 64V210" stroke="#ffaaa1" stroke-width="2"/>
+    <path d="M154 179H224M154 191H201" stroke="#c7b8fa" stroke-width="3"/>
+    <use href="#ring" x="127" y="81"/><use href="#ring" x="127" y="105"/>
+    <use href="#ring" x="127" y="129"/><use href="#ring" x="127" y="153"/>
+    <use href="#ring" x="127" y="177"/><use href="#ring" x="127" y="197"/>
+    <path d="M161 102Q170 102 178 96M204 89Q213 82 222 89" stroke-width="4.5"/>
+    <g fill="#241e38">
+      <ellipse cx="174" cy="122" rx="5" ry="11"/>
+      <ellipse cx="213" cy="118" rx="5.5" ry="13"/>
+      <ellipse cx="197" cy="151" rx="6" ry="7"/>
+    </g>
+    <g fill="#ffac9f" stroke="none">
+      <ellipse cx="161" cy="141" rx="10" ry="5"/>
+      <ellipse cx="226" cy="139" rx="10" ry="5"/>
+    </g>
+  </g>
+</svg>

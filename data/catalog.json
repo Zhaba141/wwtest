@@ -7,7 +7,7 @@
   {
     "id": "java",
     "title": "Программирование на языке Java",
-    "officialFile": "questions",
+    "officialPending": true,
     "source": "Java-Exam-60.docx"
   }
 ]
