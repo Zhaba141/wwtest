@@ -1,7 +1,9 @@
 import { html, render, nothing } from 'lit-html'
+import { keyed } from 'lit-html/directives/keyed.js'
 import {
   createElement,
   ListChecks,
+  Files,
   BookOpen,
   History,
   CircleX,
@@ -30,6 +32,8 @@ import '@fontsource-variable/manrope'
 import './styles.css'
 import {
   createAttempt,
+  uniqueQuestions,
+  isAnswer,
   check,
   complete,
   grade,
@@ -48,8 +52,9 @@ const icon = (i, size = 20) =>
     'stroke-width': 2,
     'aria-hidden': true,
   })
-const labels = ['Тесты', 'Ошибки', 'Конспект', 'История']
-const icons = [ListChecks, CircleX, BookOpen, History]
+const OFFICIAL = 4
+const labels = ['Тесты', 'Ошибки', 'Конспект', 'История', 'Официальные вопросы']
+const icons = [ListChecks, CircleX, BookOpen, History, Files]
 const format = (v) => v.toLocaleString('ru-RU', { maximumFractionDigits: 2 })
 const plural = (n, one, few, many) =>
   n + ' ' + ({ one, few, many }[new Intl.PluralRules('ru').select(n)] || many)
@@ -101,7 +106,22 @@ let tab = 0,
   status = 'guest'
 const history = () =>
   Object.values(state.history).sort((a, b) => b.time - a.time)
-const errors = () => bank.filter((q) => state.mistakes[q.id]?.active)
+const activeMistake = (q) => state.mistakes[q.id]?.active
+const normalErrors = () => bank.filter(activeMistake)
+const officialErrors = () =>
+  uniqueQuestions(course.official.filter(activeMistake))
+const errors = () => [...normalErrors(), ...officialErrors()]
+const slot = (i) => (i === OFFICIAL ? 'officialAttempt' : 'attempt')
+const questionNumber = (q) =>
+  q.variant ? `Вариант ${q.variant} · № ${q.number}` : `№ ${q.id}`
+const answerText = (q) =>
+  q.options
+    .filter((o) => isAnswer(q, o.id))
+    .map((o) => o.text)
+    .join(' или ')
+const attemptTitle = (a) => a.source || (a.review ? 'Повторение' : 'Тест')
+let variant = 1,
+  mixedCount = 25
 const save = () => write(accountKey, state)
 const sync = () => {
   stop?.()
@@ -126,8 +146,9 @@ function loadProfile() {
   state = read(accountKey, { history: {}, mistakes: {} })
   status = user ? 'pending' : 'guest'
   count = read('count', 25)
-  mode = state.attempt ? 'quiz' : 'home'
-  tab = 0
+  tab = course.official.length && location.hash === '#official' ? OFFICIAL : 0
+  mode = state[slot(tab)] ? 'quiz' : 'home'
+  variant = state.officialAttempt?.variant ?? 1
   query = ''
   sync()
   paint()
@@ -135,9 +156,12 @@ function loadProfile() {
 function choose(item) {
   dialog.close()
   course = item
+  if (!item.official.length && location.hash === '#official') {
+    window.history.replaceState(null, '', location.pathname + location.search)
+  }
   bank = item.bank
   notes = item.notes
-  byId = new Map(bank.map((q) => [q.id, q]))
+  byId = new Map([...bank, ...course.official].map((q) => [q.id, q]))
   write('course', item.id)
   loadProfile()
 }
@@ -145,17 +169,24 @@ async function boot() {
   const list = await json('catalog')
   const loaded = await Promise.allSettled(
     list.map(async (item) => {
-      const [bank, notes] = await Promise.all([
+      const [bank, notes, official] = await Promise.all([
         json(item.id + '/questions'),
         json(item.id + '/notes'),
+        item.officialFile
+          ? json(item.id + '/' + item.officialFile).catch(() => [])
+          : [],
       ])
       if (!bank.length || !notes.topics.length) throw Error('Нет данных')
-      return { ...item, bank, notes }
+      return { ...item, bank, notes, official }
     }),
   )
   catalog = loaded.filter((i) => i.status === 'fulfilled').map((i) => i.value)
   if (!catalog.length) throw Error('Нет предметов')
-  choose(catalog.find((c) => c.id === read('course', '')) || catalog[0])
+  const linked =
+    location.hash === '#official' && catalog.find((c) => c.official.length)
+  choose(
+    linked || catalog.find((c) => c.id === read('course', '')) || catalog[0],
+  )
   if (firebaseConfig?.apiKey) {
     try {
       cloud = await import('./cloud.js')
@@ -169,6 +200,7 @@ async function boot() {
           const guest = read(key, { history: {}, mistakes: {} })
           if (
             guest.attempt ||
+            guest.officialAttempt ||
             Object.keys(guest.history).length ||
             Object.keys(guest.mistakes).length
           ) {
@@ -185,10 +217,12 @@ async function boot() {
                     for (const kind of ['history', 'mistakes'])
                       for (const [id, value] of Object.entries(guest[kind]))
                         merge(state, kind, id, value)
-                    if (!state.attempt && guest.attempt) {
-                      state.attempt = guest.attempt
-                      delete guest.attempt
-                      mode = 'quiz'
+                    for (const key of ['attempt', 'officialAttempt']) {
+                      if (!state[key] && guest[key]) {
+                        state[key] = guest[key]
+                        delete guest[key]
+                        if (key === slot(tab)) mode = 'quiz'
+                      }
                     }
                     save()
                     if (localOK)
@@ -196,6 +230,7 @@ async function boot() {
                         history: {},
                         mistakes: {},
                         attempt: guest.attempt || null,
+                        officialAttempt: guest.officialAttempt || null,
                       })
                     dialog.close()
                     sync()
@@ -213,6 +248,11 @@ async function boot() {
     }
   }
 }
+window.addEventListener('hashchange', () => {
+  if (!course) return
+  if (location.hash === '#official' && course.official.length) go(OFFICIAL)
+  else if (!location.hash && tab === OFFICIAL) go(0)
+})
 window.addEventListener('online', sync)
 window.addEventListener('offline', () => {
   if (user) {
@@ -286,6 +326,13 @@ const statuses = {
 }
 function go(i, m = 'home') {
   tab = i
+  const hash = tab === OFFICIAL ? '#official' : ''
+  if (location.hash !== hash)
+    window.history.replaceState(
+      null,
+      '',
+      location.pathname + location.search + hash,
+    )
   mode = m
   query = ''
   paint()
@@ -322,7 +369,7 @@ function themeButton() {
   </button>`
 }
 function paint() {
-  const active = tab === 0 && mode === 'quiz'
+  const active = mode === 'quiz'
   render(
     html` <header>
         <div class="wrap bar">
@@ -330,15 +377,17 @@ function paint() {
             <img src="./logo.svg" alt="" />Зачёт
           </button>
           <nav aria-label="Разделы">
-            ${labels.map(
-              (name, i) =>
-                html` <button
-                  aria-current=${tab === i ? 'page' : nothing}
-                  @click=${() => go(i)}
-                >
-                  ${icon(icons[i])}${name}${i === 1 && errors().length ? html`<b>${errors().length}</b>` : nothing}
-                </button>`,
-            )}
+            ${labels
+              .slice(0, course.official.length ? labels.length : OFFICIAL)
+              .map(
+                (name, i) =>
+                  html` <button
+                    aria-current=${tab === i ? 'page' : nothing}
+                    @click=${() => go(i)}
+                  >
+                    ${icon(icons[i])}${name}${i === 1 && errors().length ? html`<b>${errors().length}</b>` : nothing}
+                  </button>`,
+              )}
           </nav>
           <div class="account-tools">
             ${themeButton()}
@@ -353,11 +402,11 @@ function paint() {
         <div class="top">
           ${
             active
-              ? html`<button class="subtle" @click=${() => go(0)}>
+              ? html`<button class="subtle" @click=${() => go(tab)}>
                   ${icon(Pause, 17)} Приостановить
                 </button>`
               : html`<h1>
-                  ${tab ? ['', 'Работа над ошибками', 'Конспект', 'История'][tab] : mode === 'result' ? 'Результаты теста' : 'Подготовка к сессии'}
+                  ${mode === 'result' ? 'Результаты теста' : tab === 1 ? 'Работа над ошибками' : tab ? labels[tab] : 'Подготовка к сессии'}
                   ${!tab && mode === 'home' ? html`<svg class="rays" viewBox="0 0 38 36"><path d="M5 16 9 3m6 18L28 8m-7 22 13-3" stroke="#7654f5" stroke-width="4.5" stroke-linecap="round" /></svg>` : nothing}
                 </h1>`
           }
@@ -387,8 +436,8 @@ function paint() {
             ${icon(status === 'synced' ? CloudCheck : status === 'error' || status === 'offline' ? CloudOff : status === 'pending' ? RefreshCw : Monitor, 18)}${localOK ? statuses[status] : 'Локальная запись недоступна'}
           </button>
         </div>
-        ${tab ? html`<button class="course" @click=${subjects}>${icon(GraduationCap)}${course.title} ${icon(ChevronDown, 16)}</button>` : nothing}
-        ${tab === 1 ? mistakesPage() : tab === 2 ? notesPage() : tab === 3 ? historyPage() : active ? quiz() : mode === 'result' ? results() : home()}
+        ${tab && mode === 'home' ? html`<button class="course" @click=${subjects}>${icon(GraduationCap)}${course.title} ${icon(ChevronDown, 16)}</button>` : nothing}
+        ${tab === 1 ? mistakesPage() : tab === 2 ? notesPage() : tab === 3 ? historyPage() : active ? quiz() : mode === 'result' ? results() : tab === OFFICIAL ? officialPage() : home()}
       </main>`,
     root,
   )
@@ -413,14 +462,32 @@ function sizes() {
     </div>
   </div>`
 }
-function start(review = false) {
+function start(review = false, official = false) {
+  const target = official ? OFFICIAL : 0
+  const key = slot(target)
   function begin() {
     dialog.close()
-    state.attempt = createAttempt(review ? errors() : bank, count, review)
+    if (official) {
+      const pool = review ? officialErrors() : officialPool()
+      const size = review ? count : variant ? pool.length : mixedCount
+      state[key] = {
+        ...createAttempt(pool, size, review, !review && Boolean(variant)),
+        source:
+          'Официальные вопросы · ' +
+          (review
+            ? 'Повторение'
+            : variant
+              ? 'Вариант ' + variant
+              : 'Вперемешку'),
+        variant,
+      }
+    } else {
+      state[key] = createAttempt(review ? normalErrors() : bank, count, review)
+    }
     save()
-    go(0, 'quiz')
+    go(target, 'quiz')
   }
-  if (state.attempt)
+  if (state[key])
     popup(
       'Начать новый тест?',
       html`<p>
@@ -431,7 +498,7 @@ function start(review = false) {
           <button
             @click=${() => {
               dialog.close()
-              go(0, 'quiz')
+              go(target, 'quiz')
             }}
           >
             Продолжить
@@ -524,8 +591,157 @@ function sizesDialog() {
     </select></label
   >`
 }
+function officialPool() {
+  return variant
+    ? course.official.filter((q) => q.variant === variant)
+    : uniqueQuestions(course.official)
+}
+
+function officialPage() {
+  const a = state.officialAttempt
+  const pool = officialPool()
+  const versions = [...new Set(course.official.map((q) => q.variant)), 0]
+  const norm = (s) => s.toLowerCase().replaceAll('ё', 'е')
+  const found = pool.filter((q) =>
+    norm([q.text, ...q.options.map((o) => o.text)].join(' ')).includes(
+      norm(query.trim()),
+    ),
+  )
+  return html` <section class="panel official">
+      <div class="between">
+        <h2>Выберите вариант</h2>
+        <small
+          >${questions(course.official.length)} ·
+          ${uniqueQuestions(course.official).length} без повторов</small
+        >
+      </div>
+      <div class="variants" role="group" aria-label="Варианты теста">
+        ${versions.map(
+          (v) =>
+            html` <button
+              aria-pressed=${variant === v}
+              @click=${() => {
+                variant = v
+                query = ''
+                paint()
+              }}
+            >
+              ${icon(v ? Files : Layers, 21)}
+              <span>${v ? 'Вариант ' + v : 'Вперемешку'}</span>
+              ${variant === v ? icon(Check, 18) : nothing}
+            </button>`,
+        )}
+      </div>
+      ${
+        variant
+          ? nothing
+          : html`<div class="sizes">
+              <strong>Количество вопросов</strong>
+              <div>
+                ${[25, 50, pool.length].map(
+                  (n) =>
+                    html` <button
+                      aria-pressed=${mixedCount === n}
+                      @click=${() => {
+                        mixedCount = n
+                        paint()
+                      }}
+                    >
+                      ${n}
+                    </button>`,
+                )}
+              </div>
+            </div>`
+      }
+      <div class="between setup">
+        <div>
+          <strong
+            >${variant ? questions(pool.length) + ' по порядку' : questions(mixedCount) + ' без повторов'}</strong
+          >
+          <small
+            >${variant ? 'Нумерация как в файле. Варианты ответов перемешаны.' : 'Случайная выборка из всех трёх вариантов.'}</small
+          >
+        </div>
+        <button
+          class="primary official-start"
+          @click=${() => start(false, true)}
+        >
+          ${a ? 'Новый тест' : 'Начать тест'} ${icon(ArrowRight)}
+        </button>
+      </div>
+      ${
+        a
+          ? html`<div class="between resume">
+              <div>
+                <strong>${a.source}</strong
+                ><small>Вопрос ${a.index + 1} из ${a.items.length}</small>
+              </div>
+              <button @click=${() => go(OFFICIAL, 'quiz')}>
+                Продолжить тест ${icon(ArrowRight)}
+              </button>
+            </div>`
+          : nothing
+      }
+      ${
+        officialErrors().length
+          ? html`<button class="review-link" @click=${() => start(true, true)}>
+              ${icon(RotateCcw, 18)} Повторить ошибки ·
+              ${questions(Math.min(count, officialErrors().length))}
+            </button>`
+          : nothing
+      }
+      <div class="key-notice">
+        ${icon(Info, 18)}
+        <span
+          >Вопросы и варианты ответов взяты из файла. В нём нет ключа, поэтому
+          ответы и пояснения для самопроверки — тренировочные.</span
+        >
+      </div>
+    </section>
+    <section class="panel browse">
+      <div class="between">
+        <h2>
+          ${variant ? 'Вопросы варианта ' + variant : 'Все вопросы без повторов'}
+        </h2>
+        <small>${found.length} из ${pool.length}</small>
+      </div>
+      <label class="search"
+        >${icon(Search)}
+        <input
+          type="search"
+          placeholder="Поиск по вопросам и ответам"
+          aria-label="Поиск по вопросам и ответам"
+          .value=${query}
+          @input=${(e) => {
+            query = e.target.value
+            paint()
+          }}
+        />
+      </label>
+      ${!found.length ? html`<p>Совпадений нет. Измените запрос или выберите другой вариант.</p>` : nothing}
+      ${found.map((q) =>
+        keyed(
+          q.id,
+          html`<details class="entry">
+            <summary>
+              ${variant ? '№ ' + q.number : questionNumber(q)}. ${q.text}
+            </summary>
+            <ol>
+              ${q.options.map((o) => html`<li>${o.text}</li>`)}
+            </ol>
+            <details class="solution">
+              <summary>Ответ и объяснение</summary>
+              <p><strong>${answerText(q)}</strong></p>
+              ${q.explanation}
+            </details>
+          </details>`,
+        ),
+      )}
+    </section>`
+}
+
 function quiz() {
-  const a = state.attempt,
+  const a = state[slot(tab)],
     item = a.items[a.index],
     q = byId.get(item.id)
   const pos = a.index + 1,
@@ -533,6 +749,12 @@ function quiz() {
   function verify() {
     if (!check(item, q)) return
     updateMistakes(state, item, a.review)
+    if (q.variant && a.review && item.correct) {
+      for (const copy of course.official) {
+        if (copy.text === q.text && activeMistake(copy))
+          updateMistakes(state, { ...item, id: copy.id }, true)
+      }
+    }
     save()
     paint()
     if (!item.correct || a.review) sync()
@@ -545,9 +767,9 @@ function quiz() {
     if (pos === total) {
       result = complete(a)
       state.history[result.id] = result
-      delete state.attempt
+      delete state[slot(tab)]
       save()
-      go(0, 'result')
+      go(tab, 'result')
       sync()
     } else {
       a.index++
@@ -559,14 +781,17 @@ function quiz() {
   return html`<section class="panel">
     <div class="between">
       <strong>${a.review ? 'Повторение' : 'Вопрос'} ${pos} из ${total}</strong
-      ><small>№ ${q.id} · ${q.section}</small>
+      ><small
+        >${questionNumber(q)} ·
+        ${q.variant ? 'Официальные вопросы' : q.section}</small
+      >
     </div>
     <progress max=${total} value=${a.index + Number(item.checked)}></progress>
     <h2>${q.text}</h2>
     <div class="options">
       ${item.order.map((id, i) => {
         const selected = item.selected === id,
-          right = item.checked && id === q.correctId,
+          right = item.checked && isAnswer(q, id),
           wrong = item.checked && selected && !right
         return html`<button
           class=${right ? 'right' : wrong ? 'wrong' : selected ? 'selected' : ''}
@@ -593,8 +818,9 @@ function quiz() {
             class="explain ${item.correct ? 'right' : 'wrong'}"
           >
             <strong>${item.correct ? 'Верно!' : 'Неверно'}</strong>
-            ${item.correct ? nothing : html`<p>Правильный ответ — ${q.options.find((o) => o.id === q.correctId).text}</p>`}
+            ${item.correct ? nothing : html`<p>${q.alsoCorrect ? 'Допустимые ответы' : 'Правильный ответ'} — ${answerText(q)}</p>`}
             <p>${q.explanation}</p>
+            ${q.variant ? html`<small>Тренировочное объяснение</small>` : nothing}
           </section>`
         : nothing
     }
@@ -627,6 +853,7 @@ function grading(current) {
 }
 function results() {
   return html`<section class="panel">
+    ${result.source ? html`<h3 class="source-title">${result.source}</h3>` : nothing}
     <div class="summary">
       <div class="score"><span>Оценка</span><b>${result.mark}</b></div>
       <div>
@@ -637,10 +864,10 @@ function results() {
     <h3>Тренировочная шкала</h3>
     ${grading(result.mark)}
     <div class="row">
-      <button class="primary" @click=${() => go(0)}>
-        К тестам ${icon(ArrowRight)}
+      <button class="primary" @click=${() => go(tab)}>
+        ${tab === OFFICIAL ? 'К вариантам' : 'К тестам'} ${icon(ArrowRight)}
       </button>
-      ${errors().length ? html`<button @click=${() => go(1)}>Повторить ошибки</button>` : nothing}
+      ${tab === OFFICIAL ? (officialErrors().length ? html`<button @click=${() => start(true, true)}>Повторить ошибки</button>` : nothing) : errors().length ? html`<button @click=${() => go(1)}>Повторить ошибки</button>` : nothing}
     </div>
   </section>`
 }
@@ -659,9 +886,12 @@ function list(ids) {
     const q = byId.get(id)
     return q
       ? html`<details>
-          <summary>№ ${id}. ${q.text}</summary>
+          <summary>
+            ${q.variant ? 'Официальные вопросы · ' : ''}${questionNumber(q)}.
+            ${q.text}
+          </summary>
           <p>
-            <strong>${q.options.find((o) => o.id === q.correctId).text}</strong>
+            <strong>${answerText(q)}</strong>
           </p>
           ${q.explanation}
         </details>`
@@ -682,9 +912,26 @@ function mistakesPage() {
       Правильный ответ в этом режиме уберёт вопрос из очереди. История
       сохранится.
     </p>
-    ${sizes()}<button class="primary" @click=${() => start(true)}>
-      ${icon(RotateCcw)} Повторить · ${questions(Math.min(count, pool.length))}
-    </button>
+    ${sizes()}
+    <div class="row">
+      ${
+        normalErrors().length
+          ? html`<button class="primary" @click=${() => start(true)}>
+              ${icon(RotateCcw)}
+              ${officialErrors().length ? 'Основной тест' : 'Повторить'} ·
+              ${questions(Math.min(count, normalErrors().length))}
+            </button>`
+          : nothing
+      }
+      ${
+        officialErrors().length
+          ? html`<button class="primary" @click=${() => start(true, true)}>
+              ${icon(RotateCcw)} Официальные вопросы ·
+              ${Math.min(count, officialErrors().length)}
+            </button>`
+          : nothing
+      }
+    </div>
     <h3>Вопросы и объяснения</h3>
     ${list(pool.map((q) => q.id))}
   </div>`
@@ -703,10 +950,7 @@ function historyPage() {
         html`<article class="record">
           <div class="between">
             <div>
-              <strong
-                >${r.review ? 'Повторение' : 'Тест'} ·
-                ${questions(r.total)}</strong
-              >
+              <strong>${attemptTitle(r)} · ${questions(r.total)}</strong>
               <small
                 >${new Date(r.time).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })}</small
               >

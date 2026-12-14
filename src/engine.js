@@ -9,20 +9,36 @@ export function shuffle(values) {
   return a
 }
 
-export function createAttempt(pool, count, review = false) {
+export function uniqueQuestions(pool) {
+  const seen = new Set()
+  return pool.filter((q) => {
+    if (seen.has(q.text)) return false
+    seen.add(q.text)
+    return true
+  })
+}
+
+export function isAnswer(q, id) {
+  return id === q.correctId || Boolean(q.alsoCorrect?.includes(id))
+}
+
+export function createAttempt(
+  pool,
+  count,
+  review = false,
+  sourceOrder = false,
+) {
   if (!pool.length) throw Error('Нет доступных вопросов')
   return {
     id: crypto.randomUUID(),
     review,
     index: 0,
-    items: shuffle(pool)
-      .slice(0, count)
-      .map((q) => ({
-        id: q.id,
-        order: shuffle(q.options.map((o) => o.id)),
-        selected: null,
-        checked: false,
-      })),
+    items: (sourceOrder ? pool : shuffle(pool)).slice(0, count).map((q) => ({
+      id: q.id,
+      order: shuffle(q.options.map((o) => o.id)),
+      selected: null,
+      checked: false,
+    })),
   }
 }
 
@@ -33,7 +49,7 @@ export function check(item, question) {
     !item.order.includes(item.selected)
   )
     return false
-  item.correct = item.selected === question.correctId
+  item.correct = isAnswer(question, item.selected)
   item.checked = true
   return true
 }
@@ -51,6 +67,7 @@ export function complete(attempt) {
   return {
     id: attempt.id,
     review: attempt.review,
+    ...(attempt.source ? { source: attempt.source } : {}),
     time: Date.now(),
     ...grade(
       attempt.items.filter((i) => i.correct).length,

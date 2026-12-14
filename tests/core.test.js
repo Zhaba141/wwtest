@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import {
   check,
   createAttempt,
+  uniqueQuestions,
   complete,
   grade,
   updateMistakes,
@@ -97,4 +98,46 @@ test('Снятие только в повторении, сохранение и
   merge(s, 'mistakes', 1, { time: 1, active: true })
   assert.equal(s.mistakes[1].active, false)
   assert.equal(Object.keys(s.history).length, 4)
+})
+
+test('Три исходных варианта, тренировочный ключ и отсутствие повторов', () => {
+  const qs = data('ml/official')
+  assert.equal(qs.length, 75)
+  assert.equal(new Set([...qs, ...bank].map((q) => q.id)).size, 375)
+  assert.equal(uniqueQuestions(qs).length, 72)
+  for (const v of [1, 2, 3]) {
+    const pool = qs.filter((q) => q.variant === v)
+    assert.deepEqual(
+      pool.map((q) => q.number),
+      Array.from({ length: 25 }, (_, i) => i + 1),
+    )
+    const a = createAttempt(pool, 25, false, true)
+    assert.deepEqual(
+      a.items.map((i) => i.id),
+      pool.map((q) => q.id),
+    )
+    for (const [i, q] of pool.entries()) {
+      assert.ok(q.explanation && q.text)
+      assert.equal(new Set(q.options.map((o) => o.text)).size, 5)
+      const accepted = [q.correctId, ...(q.alsoCorrect || [])]
+      assert.equal(
+        accepted.length,
+        v === 1 && [15, 21].includes(q.number) ? 2 : 1,
+      )
+      for (const id of accepted) assert.ok(a.items[i].order.includes(id))
+      for (const id of a.items[i].order) {
+        const item = { ...a.items[i], selected: id }
+        assert.ok(check(item, q))
+        assert.equal(item.correct, accepted.includes(id))
+      }
+    }
+  }
+  for (const n of [25, 50, 72]) {
+    const attempt = createAttempt(uniqueQuestions(qs), n)
+    assert.equal(
+      new Set(attempt.items.map((i) => qs.find((q) => q.id === i.id).text))
+        .size,
+      n,
+    )
+  }
 })

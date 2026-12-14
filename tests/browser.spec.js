@@ -140,3 +140,108 @@ test('Старые попытки с буквами показывают чис�
   await page.getByRole('button', { name: 'История', exact: true }).click()
   await expect(page.locator('.record')).toContainText('50% · оценка 3')
 })
+
+const official = JSON.parse(
+  readFileSync('public/data/ml/official.json', 'utf8'),
+)
+test('Официальный вариант, сохранение двух попыток и работа над ошибками', async ({
+  page,
+}) => {
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await page.goto('./')
+  await button('Начать тест').click()
+  const original = await page.locator('.panel h2').innerText()
+  await button('Официальные вопросы').click()
+  await expect(page.locator('.entry')).toHaveCount(25)
+  await expect(page.locator('.key-notice')).toContainText('нет ключа')
+  await button('Начать тест').click()
+  for (let i = 0; i < 25; i++) {
+    const q = official[i]
+    await expect(page.locator('.panel h2')).toHaveText(q.text)
+    const selected =
+      i === 0
+        ? q.options[1]
+        : q.options.find((o) => o.id === (q.alsoCorrect?.[0] || q.correctId))
+    await page
+      .locator('.options')
+      .getByText(selected.text, { exact: true })
+      .click()
+    await button('Проверить').click()
+    if (i === 0) {
+      await page.reload()
+      await expect(page.locator('.options .wrong span')).toHaveText(
+        selected.text,
+      )
+      await button('Тесты').click()
+      await button('Продолжить тест').click()
+      await expect(page.locator('.panel h2')).toHaveText(original)
+      await button('Официальные вопросы').click()
+      await button('Продолжить тест').click()
+    }
+    await expect(page.locator('.options .right')).toHaveCount(
+      q.alsoCorrect ? 2 : 1,
+    )
+    await expect(page.locator('.explain')).toContainText(q.explanation)
+    await button(i === 24 ? 'Показать результат' : 'Следующий вопрос').click()
+  }
+  await expect(page.locator('.summary')).toContainText('96%')
+  await button('Повторить ошибки').click()
+  await expect(page.locator('.panel h2')).toHaveText(official[0].text)
+  await page
+    .locator('.options')
+    .getByText(official[0].options[0].text, { exact: true })
+    .click()
+  await button('Проверить').click()
+  await button('Показать результат').click()
+  await button('Ошибки').click()
+  await expect(page.locator('.empty')).toBeVisible()
+  await button('История').click()
+  await expect(page.locator('.record')).toHaveCount(2)
+  await expect(page.locator('.record').last()).toContainText(
+    'Официальные вопросы · Вариант 1',
+  )
+  await button('Тесты').click()
+  await button('Продолжить тест').click()
+  await expect(page.locator('.panel h2')).toHaveText(original)
+})
+
+test('Прямая ссылка, все варианты ответа, поиск и общий тест на телефоне', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('./#official')
+  await expect(page.locator('.official')).toBeVisible()
+  for (const v of [1, 2, 3]) {
+    await page
+      .getByRole('button', { name: 'Вариант ' + v, exact: true })
+      .click()
+    const entries = page.locator('.entry')
+    await expect(entries).toHaveCount(25)
+    const rows = official.filter((q) => q.variant === v)
+    await expect(page.locator('.entry > summary')).toHaveText(
+      rows.map((q) => '№ ' + q.number + '. ' + q.text),
+    )
+    await expect(page.locator('.entry li')).toHaveText(
+      rows.flatMap((q) => q.options.map((o) => o.text)),
+    )
+  }
+  await page.getByRole('button', { name: 'Вперемешку' }).click()
+  await expect(page.locator('.entry')).toHaveCount(72)
+  await page.getByRole('searchbox').fill('AlexNet')
+  await expect(page.locator('.entry')).toHaveCount(1)
+  await page.locator('.entry > summary').click()
+  await page.locator('.solution summary').click()
+  await expect(page.locator('.solution strong')).toHaveText('2012')
+  await page.getByRole('button', { name: '72', exact: true }).click()
+  await page.locator('.official-start').click()
+  await expect(page.locator('.between strong')).toHaveText('Вопрос 1 из 72')
+  const ids = await page.evaluate(() =>
+    JSON.parse(
+      localStorage.getItem('wwtest:v1:guest:ml'),
+    ).officialAttempt.items.map((i) => i.id),
+  )
+  expect(
+    new Set(ids.map((id) => official.find((q) => q.id === id).text)).size,
+  ).toBe(72)
+})
