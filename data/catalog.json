@@ -3,5 +3,11 @@
     "id": "ml",
     "officialFile": "official",
     "title": "Алгоритмы и модели машинного обучения"
+  },
+  {
+    "id": "java",
+    "title": "Программирование на языке Java",
+    "officialFile": "questions",
+    "source": "Java-Exam-60.docx"
   }
 ]
