@@ -42,11 +42,11 @@ async function waitFor(check) {
   }
   throw Error('Нет синхронизации')
 }
-function listen(device, state) {
+function listen(device, state, subject = 'ml') {
   let status
   const stop = connect(
     device.uid,
-    'ml',
+    subject,
     state,
     () => {},
     (v) => {
@@ -80,6 +80,25 @@ try {
   const newer = listen(a, left)
   await waitFor(() => newer.ready() && !left.mistakes[42].active)
   assert.deepEqual(right.history, history)
+  const javaLeft = { history: {}, mistakes: {} }
+  const javaRight = { history: {}, mistakes: {} }
+  const initial = listen(a, javaLeft, 'java')
+  await waitFor(initial.ready)
+  assert.deepEqual(javaLeft, { history: {}, mistakes: {} })
+  initial.stop()
+  javaLeft.history.one = { id: 'one', time: 4, errors: [42], total: 60 }
+  javaLeft.mistakes[42] = { time: 4, active: true }
+  const first = listen(a, javaLeft, 'java')
+  const second = listen(b, javaRight, 'java')
+  await waitFor(
+    () =>
+      first.ready() &&
+      second.ready() &&
+      javaRight.mistakes[42]?.active &&
+      javaRight.history.one?.total === 60,
+  )
+  assert.equal(right.mistakes[42].active, false)
+  assert.equal(right.history.one.total, undefined)
   for (const kind of ['mistakes/42', 'history/one']) {
     const path = 'users/' + a.uid + '/subjects/ml/' + kind
     const own = await getDoc(doc(a.db, path))

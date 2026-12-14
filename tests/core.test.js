@@ -141,3 +141,39 @@ test('Три исходных варианта, тренировочный кл�
     )
   }
 })
+
+test('Java — оба раздела, 60 уникальных заданий, ключ и фрагменты кода', () => {
+  const java = data('java/questions')
+  assert.equal(
+    data('catalog').find((c) => c.id === 'java').officialFile,
+    'questions',
+  )
+  assert.equal(data('java/notes').topics.length, 15)
+  assert.equal(java.length, 60)
+  assert.equal(uniqueQuestions(java).length, 60)
+  assert.equal(java.filter((q) => q.code).length, 18)
+  for (const [i, q] of java.entries()) {
+    assert.equal(q.id, i + 1)
+    assert.equal(
+      q.section,
+      i < 25 ? 'Основные вопросы' : 'Дополнительные вопросы',
+    )
+    assert.equal(new Set(q.options.map((o) => o.text)).size, 4)
+    const item = createAttempt([q], 1).items[0]
+    for (const selected of item.order) {
+      const answer = { ...item, selected }
+      assert.ok(check(answer, q))
+      assert.equal(answer.correct, selected === q.correctId)
+    }
+  }
+  for (const count of [25, 50, 60]) {
+    const a = createAttempt(java, count)
+    assert.equal(new Set(a.items.map((i) => i.id)).size, count)
+    for (const item of a.items) {
+      const q = java[item.id - 1]
+      item.selected = q.correctId
+      check(item, q)
+    }
+    assert.equal(complete(a).mark, 5)
+  }
+})

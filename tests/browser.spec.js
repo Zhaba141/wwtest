@@ -245,3 +245,122 @@ test('Прямая ссылка, все варианты ответа, поис�
     new Set(ids.map((id) => official.find((q) => q.id === id).text)).size,
   ).toBe(72)
 })
+
+const java = JSON.parse(readFileSync('public/data/java/questions.json', 'utf8'))
+const javaTitle = 'Программирование на языке Java'
+test('Java на телефоне — выбор предмета, разделы, поиск по коду и 60 вопросов', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await page.goto('./')
+  await button('150').click()
+  await button('Предмет').click()
+  await button(javaTitle).click()
+  await expect(page.locator('.hero h2')).toHaveText(javaTitle)
+  await expect(page.locator('.sizes button')).toHaveText(['25', '50', '60'])
+  await button('60').click()
+  await button('Начать тест').click()
+  const attempt = await page.evaluate(
+    () => JSON.parse(localStorage.getItem('wwtest:v1:guest:java')).attempt,
+  )
+  expect(new Set(attempt.items.map((i) => i.id)).size).toBe(60)
+  await button('Официальные вопросы').click()
+  await expect(page.locator('.entry')).toHaveCount(60)
+  await expect(page.locator('.key-notice')).toContainText('взяты из сборника')
+  await expect(page.locator('.entry li')).toHaveText(
+    java.flatMap((q) => q.options.map((o) => o.text)),
+  )
+  await button('№ 1–25').click()
+  await expect(page.locator('.entry')).toHaveCount(25)
+  await button('№ 26–60').click()
+  await expect(page.locator('.entry')).toHaveCount(35)
+  await expect(page.locator('.entry > summary').first()).toContainText('№ 26.')
+  await page.getByRole('searchbox').fill('java.util.List<String>')
+  await expect(page.locator('.entry')).toHaveCount(1)
+  await page.locator('.entry > summary').click()
+  expect(await page.locator('.entry code').textContent()).toBe(java[46].code)
+  await page.locator('.solution summary').click()
+  await expect(page.locator('.solution')).toContainText(java[46].explanation)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  )
+  await button('Вперемешку').click()
+  await button('60').click()
+  await page.locator('.official-start').click()
+  await expect(page.locator('.between strong')).toHaveText('Вопрос 1 из 60')
+  const state = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('wwtest:v1:guest:java')),
+  )
+  expect(state.attempt).toEqual(attempt)
+  expect(new Set(state.officialAttempt.items.map((i) => i.id)).size).toBe(60)
+  await button('Конспект').click()
+  await expect(page.locator('.reader article')).toHaveCount(15)
+  await page.getByRole('searchbox').fill('Виженера')
+  await expect(page.locator('.reader article')).toHaveCount(1)
+  await page.locator('.course').click()
+  await page.locator('.subject').first().click()
+  await expect(page.locator('.reader')).not.toContainText('Виженера')
+  await button('Тесты').click()
+  await expect(button('150')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('Java — прямая ссылка, пояснения из файла, повторение и история по предметам', async ({
+  page,
+}) => {
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await page.goto('./?subject=java#official')
+  await expect(page.locator('.course')).toContainText(javaTitle)
+  await button('Начать тест').click()
+  await expect(page.locator('.between strong')).toHaveText('Вопрос 1 из 60')
+  for (const q of java) {
+    await expect(page.locator('.panel h2')).toHaveText(q.text)
+    if (q.code)
+      expect(await page.locator('.snippet code').textContent()).toBe(q.code)
+    const selected = q.options.find(
+      (o) => (o.id === q.correctId) !== (q.id === 1),
+    )
+    await page
+      .locator('.options')
+      .getByText(selected.text, { exact: true })
+      .click()
+    await button('Проверить').click()
+    if (q.id === 1) {
+      await page.reload()
+      await expect(page.locator('.options .wrong')).toBeDisabled()
+      await expect(page.locator('.snippet')).toHaveText(q.code)
+    }
+    await expect(page.locator('.options .right span')).toHaveText(
+      q.options.find((o) => o.id === q.correctId).text,
+    )
+    await expect(page.locator('.explain')).toContainText(q.explanation)
+    await expect(page.locator('.explain small')).toHaveCount(0)
+    await button(
+      q.id === 60 ? 'Показать результат' : 'Следующий вопрос',
+    ).click()
+  }
+  await expect(page.locator('.summary')).toContainText('98,33%')
+  await page.locator('nav button').nth(1).click()
+  await expect(page.locator('.panel h2')).toHaveText('На повторении — 1 вопрос')
+  await button('Повторить · 1 вопрос').click()
+  await expect(page.locator('.snippet')).toHaveText(java[0].code)
+  await page.locator('.options').getByText('3 3', { exact: true }).click()
+  await button('Проверить').click()
+  await button('Показать результат').click()
+  await button('Ошибки').click()
+  await expect(page.locator('.empty')).toBeVisible()
+  await button('История').click()
+  await expect(page.locator('.record')).toHaveCount(2)
+  await expect(page.locator('.record').last()).toContainText(
+    '98,33% · оценка 5',
+  )
+  await page.locator('.record details summary').first().click()
+  await page.locator('.record details details summary').click()
+  await expect(page.locator('.record code')).toHaveText(java[0].code)
+  await page.locator('.course').click()
+  await page.locator('.subject').first().click()
+  await expect(page.locator('.empty')).toContainText(
+    'Пока нет завершённых тестов',
+  )
+})

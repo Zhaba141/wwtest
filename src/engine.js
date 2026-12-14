@@ -9,11 +9,14 @@ export function shuffle(values) {
   return a
 }
 
+export const questionKey = (q) => JSON.stringify([q.text, q.code])
+
 export function uniqueQuestions(pool) {
   const seen = new Set()
   return pool.filter((q) => {
-    if (seen.has(q.text)) return false
-    seen.add(q.text)
+    const key = questionKey(q)
+    if (seen.has(key)) return false
+    seen.add(key)
     return true
   })
 }

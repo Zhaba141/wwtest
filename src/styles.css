@@ -809,7 +809,7 @@ aside button:hover {
     text-wrap: wrap;
   }
   .mascot {
-    width: 41%;
+    width: 36%;
     height: auto;
     top: 36px;
     right: 0;
@@ -908,8 +908,8 @@ aside button:hover {
 }
 @media (max-width: 370px) {
   .mascot {
-    width: 37%;
-    top: 54px;
+    width: 30%;
+    top: 24px;
   }
   .details {
     padding: 17px 14px;
@@ -1083,4 +1083,21 @@ aside button:hover {
   .variants button svg {
     display: none;
   }
+}
+
+.snippet {
+  background: var(--soft);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 12px 12px 0;
+  padding: 14px 16px;
+  margin: 16px 0;
+  font-size: clamp(13px, 1.6vw, 16px);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+.options span,
+.entry li {
+  white-space: pre-wrap;
 }
