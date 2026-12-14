@@ -130,7 +130,14 @@ const answerText = (q) =>
     .filter((o) => isAnswer(q, o.id))
     .map((o) => o.text)
     .join(' или ')
-const attemptTitle = (a) => a.source || (a.review ? 'Повторение' : 'Тест')
+const attemptTitle = (a) => {
+  const title = a.source || (a.review ? 'Повторение' : 'Тест')
+  return course.officialPending
+    ? title.replace('Официальные вопросы · ', 'Сборник · ')
+    : title
+}
+const hasOfficialTab = (item) =>
+  item.official.length > 0 || item.officialPending
 let variant = 1,
   mixedCount = 25
 const save = () => write(accountKey, state)
@@ -151,16 +158,28 @@ const sync = () => {
       },
     )
 }
+// Старые попытки из тренировочного сборника остаются доступны в «Тестах».
+function readProfile(key) {
+  const profile = read(key, { history: {}, mistakes: {} })
+  if (course.officialPending && profile.officialAttempt) {
+    const target = profile.attempt ? 'savedAttempt' : 'attempt'
+    profile[target] = profile.officialAttempt
+    profile[target].source = attemptTitle(profile[target])
+    delete profile.officialAttempt
+    write(key, profile)
+  }
+  return profile
+}
 function loadProfile() {
   stop?.()
   accountKey = (user?.uid || 'guest') + ':' + course.id
-  state = read(accountKey, { history: {}, mistakes: {} })
+  state = readProfile(accountKey)
   status = user ? 'pending' : 'guest'
   const sizes = testSizes()
   count = read('count:' + course.id, read('count', 25))
   if (!sizes.includes(count)) count = sizes[0]
   mixedCount = Math.min(25, course.official.length)
-  tab = course.official.length && location.hash === '#official' ? OFFICIAL : 0
+  tab = hasOfficialTab(course) && location.hash === '#official' ? OFFICIAL : 0
   mode = state[slot(tab)] ? 'quiz' : 'home'
   variant = state.officialAttempt?.variant ?? (course.sharedBank ? 'all' : 1)
   query = ''
@@ -174,7 +193,7 @@ function choose(item) {
   const url = new URL(location.href)
   if (item === catalog[0]) url.searchParams.delete('subject')
   else url.searchParams.set('subject', item.id)
-  if (!item.official.length && url.hash === '#official') url.hash = ''
+  if (!hasOfficialTab(item) && url.hash === '#official') url.hash = ''
   window.history.replaceState(null, '', url)
   bank = item.bank
   notes = item.notes
@@ -224,9 +243,10 @@ async function boot() {
         loadProfile()
         if (user) {
           const key = 'guest:' + course.id
-          const guest = read(key, { history: {}, mistakes: {} })
+          const guest = readProfile(key)
           if (
             guest.attempt ||
+            guest.savedAttempt ||
             guest.officialAttempt ||
             Object.keys(guest.history).length ||
             Object.keys(guest.mistakes).length
@@ -244,8 +264,16 @@ async function boot() {
                     for (const kind of ['history', 'mistakes'])
                       for (const [id, value] of Object.entries(guest[kind]))
                         merge(state, kind, id, value)
-                    for (const key of ['attempt', 'officialAttempt']) {
-                      if (!state[key] && guest[key]) {
+                    for (const key of [
+                      'attempt',
+                      'officialAttempt',
+                      'savedAttempt',
+                    ]) {
+                      if (
+                        !state[key] &&
+                        guest[key] &&
+                        (key !== 'savedAttempt' || !guest.attempt)
+                      ) {
                         state[key] = guest[key]
                         delete guest[key]
                         if (key === slot(tab)) mode = 'quiz'
@@ -257,6 +285,7 @@ async function boot() {
                         history: {},
                         mistakes: {},
                         attempt: guest.attempt || null,
+                        savedAttempt: guest.savedAttempt || null,
                         officialAttempt: guest.officialAttempt || null,
                       })
                     dialog.close()
@@ -277,7 +306,7 @@ async function boot() {
 }
 window.addEventListener('hashchange', () => {
   if (!course) return
-  if (location.hash === '#official' && course.official.length) go(OFFICIAL)
+  if (location.hash === '#official' && hasOfficialTab(course)) go(OFFICIAL)
   else if (!location.hash && tab === OFFICIAL) go(0)
 })
 window.addEventListener('online', sync)
@@ -405,7 +434,7 @@ function paint() {
           </button>
           <nav aria-label="Разделы">
             ${labels
-              .slice(0, course.official.length ? labels.length : OFFICIAL)
+              .slice(0, hasOfficialTab(course) ? labels.length : OFFICIAL)
               .map(
                 (name, i) =>
                   html` <button
@@ -570,6 +599,30 @@ function home() {
         }
       </div>
     </section>
+    ${
+      state.savedAttempt
+        ? html`<div class="panel between resume">
+            <div>
+              <strong>Ещё одна попытка</strong>
+              <small
+                >Вопрос ${state.savedAttempt.index + 1} из
+                ${state.savedAttempt.items.length}</small
+              >
+            </div>
+            <button
+              @click=${() => {
+                const current = state.attempt
+                state.attempt = state.savedAttempt
+                state.savedAttempt = current
+                save()
+                go(0, 'quiz')
+              }}
+            >
+              Продолжить другую попытку ${icon(ArrowRight)}
+            </button>
+          </div>`
+        : nothing
+    }
     <div class="shortcuts">
       ${[
         [
@@ -634,6 +687,13 @@ function variantLabel(v) {
 }
 
 function officialPage() {
+  if (course.officialPending) {
+    return empty(
+      'Официальных вопросов пока нет',
+      `В разделе «Тесты» — ${questions(bank.length)} для тренировки.`,
+      'puzzled',
+    )
+  }
   const a = state.officialAttempt
   const pool = officialPool()
   const versions = course.sharedBank
@@ -811,6 +871,10 @@ function quiz() {
       result = complete(a)
       state.history[result.id] = result
       delete state[slot(tab)]
+      if (tab === 0 && state.savedAttempt) {
+        state.attempt = state.savedAttempt
+        delete state.savedAttempt
+      }
       save()
       go(tab, 'result')
       sync()
@@ -917,7 +981,7 @@ function results() {
 }
 function empty(title, desc, img) {
   return html`<div class="panel empty">
-    <img src=${'./' + img + '.svg'} alt="" />
+    <img class=${img} src=${'./' + img + '.svg'} alt="" />
     <h2>${title}</h2>
     <p>${desc}</p>
     <button class="primary" @click=${() => go(0)}>

@@ -579,6 +579,18 @@ progress::-webkit-progress-value {
   width: 85px;
   margin-bottom: 16px;
 }
+.empty img.puzzled {
+  width: min(240px, 85%);
+  margin-bottom: 10px;
+}
+.empty:has(.puzzled) {
+  padding-block: clamp(26px, 4vw, 52px);
+}
+.empty:has(.puzzled) p {
+  max-width: 440px;
+  margin: 12px auto 24px;
+  text-wrap: balance;
+}
 .empty p,
 .panel > p {
   color: var(--muted);

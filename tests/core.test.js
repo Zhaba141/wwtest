@@ -144,10 +144,9 @@ test('Три исходных варианта, тренировочный кл�
 
 test('Java — оба раздела, 60 уникальных заданий, ключ и фрагменты кода', () => {
   const java = data('java/questions')
-  assert.equal(
-    data('catalog').find((c) => c.id === 'java').officialFile,
-    'questions',
-  )
+  const subject = data('catalog').find((c) => c.id === 'java')
+  assert.equal(subject.officialPending, true)
+  assert.equal(subject.officialFile, undefined)
   assert.equal(data('java/notes').topics.length, 15)
   assert.equal(java.length, 60)
   assert.equal(uniqueQuestions(java).length, 60)
