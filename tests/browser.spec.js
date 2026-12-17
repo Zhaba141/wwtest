@@ -536,3 +536,116 @@ test('Дискретная математика — оценка, восстан
   await expect(page.locator('.record').last()).toContainText('25 вопросов')
   await expect(page.locator('.record').last()).toContainText('Без оценки — 2')
 })
+
+const design = JSON.parse(
+  readFileSync('public/data/is-design/official.json', 'utf8'),
+)
+test('Проектирование ИС — каталог, выбор варианта, поиск и перемешивание на телефоне', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await page.goto('./')
+  await button('Предмет').click()
+  await button('Проектирование информационных систем').click()
+  await expect(page).toHaveURL(/\?subject=is-design#official$/)
+  await expect(page.locator('nav button')).toHaveText([
+    'Официальные вопросы',
+    'Ошибки',
+    'История',
+  ])
+  const picker = page.getByRole('combobox', { name: 'Номер варианта' })
+  await expect(picker.locator('option:enabled')).toHaveCount(33)
+  for (const v of [1, 21, 33]) {
+    await picker.selectOption({ label: 'Вариант ' + v })
+    const rows = design.filter((q) => q.variant === v)
+    await expect(page.locator('.entry > summary')).toHaveText(
+      rows.map((q) => '№ ' + q.number + '. ' + q.text),
+    )
+    await expect(page.locator('.entry li')).toHaveText(
+      rows.flatMap((q) => q.options.map((o) => o.text)),
+    )
+  }
+  await button('Вперемешку').click()
+  await expect(page.locator('.entry')).toHaveCount(284)
+  await page.getByRole('searchbox').fill('R-03')
+  await expect(page.locator('.entry')).toHaveCount(1)
+  await page.locator('.entry > summary').click()
+  await page.locator('.solution summary').click()
+  await expect(page.locator('.solution')).toContainText('без оценки')
+  await picker.selectOption({ label: 'Вариант 12' })
+  await expect(page.locator('.entry')).toHaveCount(25)
+  await button('Вперемешку').click()
+  await expect(page.locator('.sizes button')).toHaveText([
+    '25',
+    '50',
+    '100',
+    '150',
+    '284',
+  ])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  )
+  await button('284').click()
+  await button('Начать тест').click()
+  await expect(page.locator('.between strong')).toHaveText('Вопрос 1 из 284')
+  await page.reload()
+  const ids = await page.evaluate(() =>
+    JSON.parse(
+      localStorage.getItem('wwtest:v1:guest:is-design'),
+    ).officialAttempt.items.map((i) => i.id),
+  )
+  expect(new Set(ids).size).toBe(284)
+})
+
+test('Проектирование ИС — разбор R-03, продолжение, результат, ошибки и история', async ({
+  page,
+}) => {
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await page.goto('./?subject=is-design#official')
+  await page.getByRole('combobox').selectOption({ label: 'Вариант 12' })
+  await button('Начать тест').click()
+  const pool = design.filter((q) => q.variant === 12)
+  for (const q of pool) {
+    await expect(page.locator('.panel h2')).toHaveText(q.text)
+    if (q.ungraded) {
+      await button('Показать разбор').click()
+      await page.reload()
+      await expect(page.locator('.explain')).toContainText('R-03')
+    } else {
+      const option = q.options.find(
+        (o) => (o.id === q.correctId) !== (q.number === 1),
+      )
+      await page
+        .locator('.options')
+        .getByText(option.text, { exact: true })
+        .click()
+      await button('Проверить').click()
+    }
+    await expect(page.locator('.explain')).toContainText(q.explanation)
+    await button(
+      q.number === 25 ? 'Показать результат' : 'Следующий вопрос',
+    ).click()
+  }
+  await expect(page.locator('.summary')).toContainText('95,83%')
+  await expect(page.locator('.summary')).toContainText('Без оценки — 1')
+  await button('Повторить ошибки').click()
+  const first = pool[0]
+  await page
+    .locator('.options')
+    .getByText(first.options.find((o) => o.id === first.correctId).text, {
+      exact: true,
+    })
+    .click()
+  await button('Проверить').click()
+  await button('Показать результат').click()
+  await button('Ошибки').click()
+  await expect(page.locator('.empty')).toBeVisible()
+  await button('История').click()
+  await expect(page.locator('.record')).toHaveCount(2)
+  await page.locator('.course').click()
+  await button('Дискретная математика').click()
+  await expect(page.locator('.empty')).toContainText(
+    'Пока нет завершённых тестов',
+  )
+})

@@ -117,12 +117,12 @@ const questionCode = (q) =>
   q.code ? html`<pre class="snippet"><code>${q.code}</code></pre>` : nothing
 const testSizes = (
   length = course.officialOnly
-    ? uniqueQuestions(course.official).length
+    ? (course.unique ?? uniqueQuestions(course.official)).length
     : bank.length,
   mixed = false,
 ) => [
   ...new Set(
-    (mixed ? [25, 50, length] : [25, 50, 100, 150]).map((n) =>
+    (mixed ? [25, 50, 100, 150, length] : [25, 50, 100, 150]).map((n) =>
       Math.min(n, length),
     ),
   ),
@@ -217,7 +217,12 @@ async function boot() {
       if (item.officialOnly) {
         const official = await json(item.id + '/' + item.officialFile)
         if (!official.length) throw Error('Нет официальных вопросов')
-        return { ...item, bank: [], official }
+        return {
+          ...item,
+          bank: [],
+          official,
+          unique: uniqueQuestions(official),
+        }
       }
       const sharedBank = item.officialFile === 'questions'
       const [bank, notes, separate] = await Promise.all([
@@ -684,7 +689,7 @@ function sizesDialog() {
   >`
 }
 function officialPool() {
-  if (!variant) return uniqueQuestions(course.official)
+  if (!variant) return course.unique ?? uniqueQuestions(course.official)
   if (!course.sharedBank)
     return course.official.filter((q) => q.variant === variant)
   return variant === 'all' ? bank : bank.filter((q) => q.section === variant)
@@ -712,7 +717,12 @@ function officialPage() {
   }
   const a = state.officialAttempt
   const pool = officialPool()
-  const ungraded = pool.filter((q) => q.ungraded).length
+  const ungraded = pool.some((q) => q.ungraded)
+  function chooseVariant(v) {
+    variant = v
+    query = ''
+    paint()
+  }
   const versions = course.sharedBank
     ? ['all', ...new Set(bank.map((q) => q.section).filter(Boolean)), 0]
     : [...new Set(course.official.map((q) => q.variant)), 0]
@@ -725,27 +735,51 @@ function officialPage() {
   return html` <section class="panel official">
       <div class="between">
         <h2>${course.sharedBank ? 'Выберите вопросы' : 'Выберите вариант'}</h2>
-        <small
-          >${questions(course.official.length)} ·
-          ${course.sharedBank ? course.source || 'Сборник' : uniqueQuestions(course.official).length + ' без повторов'}</small
+        <small>
+          ${versions.length > 5 ? plural(versions.length - 1, 'вариант', 'варианта', 'вариантов') + ' · ' : nothing}
+          ${questions(course.official.length)} ·
+          ${course.sharedBank ? course.source || 'Сборник' : (course.unique ?? uniqueQuestions(course.official)).length + ' без повторов'}</small
         >
       </div>
-      <div class="variants" role="group" aria-label="Варианты теста">
-        ${versions.map(
-          (v) =>
-            html` <button
-              aria-pressed=${variant === v}
-              @click=${() => {
-                variant = v
-                query = ''
-                paint()
-              }}
-            >
-              ${icon(v ? Files : Layers, 21)}
-              <span>${variantLabel(v)}</span>
-              ${variant === v ? icon(Check, 18) : nothing}
-            </button>`,
-        )}
+      <div
+        class=${versions.length > 5 ? 'variants compact' : 'variants'}
+        role="group"
+        aria-label="Варианты теста"
+      >
+        ${
+          versions.length > 5
+            ? html`
+                <label class="variant-picker" data-active=${Boolean(variant)}>
+                  ${icon(Files, 21)}
+                  <select
+                    aria-label="Номер варианта"
+                    @change=${(e) => chooseVariant(versions[e.target.selectedIndex - 1])}
+                  >
+                    <option disabled ?selected=${!variant}>По варианту</option>
+                    ${versions.slice(0, -1).map((v) => html`<option ?selected=${variant === v}>${variantLabel(v)}</option>`)}
+                  </select>
+                  ${icon(ChevronDown, 18)}
+                </label>
+                <button
+                  aria-pressed=${!variant}
+                  @click=${() => chooseVariant(0)}
+                >
+                  ${icon(Layers, 21)} Вперемешку
+                  ${!variant ? icon(Check, 18) : nothing}
+                </button>
+              `
+            : versions.map(
+                (v) =>
+                  html` <button
+                    aria-pressed=${variant === v}
+                    @click=${() => chooseVariant(v)}
+                  >
+                    ${icon(v ? Files : Layers, 21)}
+                    <span>${variantLabel(v)}</span>
+                    ${variant === v ? icon(Check, 18) : nothing}
+                  </button>`,
+              )
+        }
       </div>
       ${
         variant
@@ -812,7 +846,7 @@ function officialPage() {
             course.sharedBank
               ? 'Вопросы, ответы и объяснения взяты из сборника. Очередь ошибок общая с вкладкой «Тесты».'
               : 'Вопросы и варианты ответов взяты из файла. В нём нет ключа, поэтому ответы и пояснения для самопроверки — тренировочные.'
-          }${ungraded ? ' Задания без точного ответа отмечены «Без оценки» и не влияют на результат.' : ''}</span
+          }${ungraded ? ' Задания, где недостаточно данных для проверки, отмечены «Без оценки» и не влияют на результат.' : ''}</span
         >
       </div>
     </section>
@@ -914,7 +948,7 @@ function quiz() {
     <progress max=${total} value=${a.index + Number(item.checked)}></progress>
     <h2>${q.text}</h2>
     ${questionCode(q)}
-    ${q.ungraded ? html`<p class="ungraded">Без оценки · Среди вариантов нет точного ответа. Попробуйте решить задание и откройте разбор.</p>` : q.alsoCorrect ? html`<p>Подходят несколько ответов. Выберите один из них.</p>` : nothing}
+    ${q.ungraded ? html`<p class="ungraded">Без оценки · По материалам файла нельзя установить точный ответ. Откройте разбор, чтобы узнать почему.</p>` : q.alsoCorrect ? html`<p>Подходят несколько ответов. Выберите один из них.</p>` : nothing}
     <div class="options">
       ${item.order.map((id, i) => {
         const selected = item.selected === id,

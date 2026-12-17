@@ -227,3 +227,43 @@ test('Дискретная математика — четыре вариант�
     assert.deepEqual(state.mistakes, {})
   }
 })
+
+test('Проектирование ИС — 33 варианта, стабильный ключ для всех перестановок', () => {
+  const course = data('catalog').find((c) => c.id === 'is-design')
+  assert.equal(course.officialOnly, true)
+  const qs = data(course.id + '/' + course.officialFile)
+  assert.equal(qs.length, 825)
+  assert.equal(uniqueQuestions(qs).length, 284)
+  assert.deepEqual(
+    qs.filter((q) => q.ungraded).map((q) => [q.variant, q.number]),
+    [
+      [12, 5],
+      [29, 6],
+    ],
+  )
+  const key = new Map()
+  for (let v = 1; v <= 33; v++) {
+    const pool = qs.filter((q) => q.variant === v)
+    assert.equal(pool.length, 25)
+    assert.equal(uniqueQuestions(pool).length, 25)
+    const a = createAttempt(pool, 25, false, true)
+    for (const [i, q] of pool.entries()) {
+      assert.equal(q.number, i + 1)
+      assert.equal(q.options.length, 5)
+      assert.equal(new Set(q.options.map((o) => o.text)).size, 5)
+      const ids = q.ungraded ? [] : [q.correctId, ...(q.alsoCorrect || [])]
+      const texts = q.options
+        .filter((o) => ids.includes(o.id))
+        .map((o) => o.text)
+        .sort()
+      assert.equal(texts.length, ids.length)
+      if (key.has(questionKey(q)))
+        assert.deepEqual(texts, key.get(questionKey(q)))
+      key.set(questionKey(q), texts)
+      const item = a.items[i]
+      item.selected = ids.at(-1) ?? null
+      assert.ok(check(item, q))
+    }
+    assert.equal(complete(a).percent, 100)
+  }
+})
