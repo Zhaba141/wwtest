@@ -24,9 +24,7 @@ export function uniqueQuestions(pool) {
 }
 
 export function isAnswer(q, id) {
-  return (
-    !q.ungraded && (id === q.correctId || Boolean(q.alsoCorrect?.includes(id)))
-  )
+  return !q.ungraded && id === q.correctId
 }
 
 export function createAttempt(

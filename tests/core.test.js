@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
   check,
+  isAnswer,
   createAttempt,
   uniqueQuestions,
   questionKey,
@@ -128,16 +129,11 @@ test('Три исходных варианта, тренировочный кл�
     for (const [i, q] of pool.entries()) {
       assert.ok(q.explanation && q.text)
       assert.equal(new Set(q.options.map((o) => o.text)).size, 5)
-      const accepted = [q.correctId, ...(q.alsoCorrect || [])]
-      assert.equal(
-        accepted.length,
-        v === 1 && [15, 21].includes(q.number) ? 2 : 1,
-      )
-      for (const id of accepted) assert.ok(a.items[i].order.includes(id))
+      assert.ok(a.items[i].order.includes(q.correctId))
       for (const id of a.items[i].order) {
         const item = { ...a.items[i], selected: id }
         assert.ok(check(item, q))
-        assert.equal(item.correct, accepted.includes(id))
+        assert.equal(item.correct, q.correctId === id)
       }
     }
   }
@@ -194,7 +190,6 @@ test('Дискретная математика — четыре вариант�
   )
   assert.equal(qs.length, 100)
   assert.equal(uniqueQuestions(qs).length, 74)
-  assert.equal(qs.filter((q) => q.alsoCorrect).length, 14)
   const answers = new Map()
   for (const v of [1, 2, 3, 4]) {
     const pool = qs.filter((q) => q.variant === v)
@@ -205,7 +200,7 @@ test('Дискретная математика — четыре вариант�
       assert.equal(q.number, i + 1)
       assert.equal(q.options.length, 5)
       const item = a.items[i]
-      const ids = q.ungraded ? [] : [q.correctId, ...(q.alsoCorrect || [])]
+      const ids = q.ungraded ? [] : [q.correctId]
       for (const id of ids) assert.ok(item.order.includes(id))
       const key = questionKey(q)
       const accepted = q.options
@@ -251,7 +246,7 @@ test('Проектирование ИС — 33 варианта, стабиль�
       assert.equal(q.number, i + 1)
       assert.equal(q.options.length, 5)
       assert.equal(new Set(q.options.map((o) => o.text)).size, 5)
-      const ids = q.ungraded ? [] : [q.correctId, ...(q.alsoCorrect || [])]
+      const ids = q.ungraded ? [] : [q.correctId]
       const texts = q.options
         .filter((o) => ids.includes(o.id))
         .map((o) => o.text)
@@ -265,5 +260,28 @@ test('Проектирование ИС — 33 варианта, стабиль�
       assert.ok(check(item, q))
     }
     assert.equal(complete(a).percent, 100)
+  }
+})
+
+test('У каждого оцениваемого вопроса один ответ при любом порядке вариантов', () => {
+  for (const course of data('catalog')) {
+    const files = new Set([
+      ...(course.officialOnly ? [] : ['questions']),
+      ...(course.officialFile ? [course.officialFile] : []),
+    ])
+    for (const file of files) {
+      for (const q of data(course.id + '/' + file)) {
+        assert.ok(!('alsoCorrect' in q))
+        const item = createAttempt([q], 1).items[0]
+        const accepted = item.order.filter((id) => isAnswer(q, id))
+        assert.deepEqual(accepted, q.ungraded ? [] : [q.correctId])
+        if (q.ungraded) continue
+        for (const selected of item.order) {
+          const copy = { ...item, selected }
+          assert.ok(check(copy, q))
+          assert.equal(copy.correct, selected === q.correctId)
+        }
+      }
+    }
   }
 })

@@ -113,8 +113,9 @@ const officialErrors = () =>
   uniqueQuestions(course.official.filter(activeMistake))
 const errors = () =>
   course.sharedBank ? normalErrors() : [...normalErrors(), ...officialErrors()]
-const questionCode = (q) =>
-  q.code ? html`<pre class="snippet"><code>${q.code}</code></pre>` : nothing
+const questionDetails = (q) =>
+  html` ${q.clarification ? html`<p class="clarification"><strong>Уточнение для тренировки.</strong> ${q.clarification}</p>` : nothing}
+  ${q.code ? html`<pre class="snippet"><code>${q.code}</code></pre>` : nothing}`
 const testSizes = (
   length = course.officialOnly
     ? (course.unique ?? uniqueQuestions(course.official)).length
@@ -133,10 +134,7 @@ const questionNumber = (q) =>
 const answerText = (q) =>
   q.ungraded
     ? 'Нет точного ответа · без оценки'
-    : q.options
-        .filter((o) => isAnswer(q, o.id))
-        .map((o) => o.text)
-        .join(' или ')
+    : q.options.find((o) => isAnswer(q, o.id)).text
 const attemptTitle = (a) => {
   const title = a.source || (a.review ? 'Повторение' : 'Тест')
   return course.officialPending
@@ -880,7 +878,7 @@ function officialPage() {
               ${q.text}
               ${q.ungraded ? html`<small>Без оценки</small>` : nothing}
             </summary>
-            ${questionCode(q)}
+            ${questionDetails(q)}
             <ol>
               ${q.options.map((o) => html`<li>${o.text}</li>`)}
             </ol>
@@ -901,6 +899,9 @@ function quiz() {
     q = byId.get(item.id)
   const pos = a.index + 1,
     total = a.items.length
+  // Не меняем уже начисленный балл при возобновлении старой попытки.
+  const previousKey =
+    item.checked && item.correct && !isAnswer(q, item.selected)
   function verify() {
     if (!check(item, q)) return
     updateMistakes(state, item, a.review)
@@ -947,13 +948,13 @@ function quiz() {
     </div>
     <progress max=${total} value=${a.index + Number(item.checked)}></progress>
     <h2>${q.text}</h2>
-    ${questionCode(q)}
-    ${q.ungraded ? html`<p class="ungraded">Без оценки · По материалам файла нельзя установить точный ответ. Откройте разбор, чтобы узнать почему.</p>` : q.alsoCorrect ? html`<p>Подходят несколько ответов. Выберите один из них.</p>` : nothing}
+    ${questionDetails(q)}
+    ${q.ungraded ? html`<p class="ungraded">Без оценки · По материалам файла нельзя установить точный ответ. Откройте разбор, чтобы узнать почему.</p>` : nothing}
     <div class="options">
       ${item.order.map((id, i) => {
         const selected = item.selected === id,
           right = item.checked && isAnswer(q, id),
-          wrong = item.checked && !q.ungraded && selected && !right
+          wrong = item.checked && !q.ungraded && selected && !item.correct
         return html`<button
           class=${right ? 'right' : wrong ? 'wrong' : selected ? 'selected' : ''}
           ?disabled=${item.checked || q.ungraded}
@@ -979,9 +980,9 @@ function quiz() {
             class="explain ${q.ungraded ? 'ungraded' : item.correct ? 'right' : 'wrong'}"
           >
             <strong
-              >${q.ungraded ? 'Разбор задания' : item.correct ? 'Верно!' : 'Неверно'}</strong
+              >${q.ungraded ? 'Разбор задания' : previousKey ? 'Ответ зачтён по прежнему ключу' : item.correct ? 'Верно!' : 'Неверно'}</strong
             >
-            ${q.ungraded || item.correct ? nothing : html`<p>${q.alsoCorrect ? 'Допустимые ответы' : 'Правильный ответ'} — ${answerText(q)}</p>`}
+            ${previousKey ? html`<p>Теперь засчитывается только один вариант — ${answerText(q)}.</p>` : q.ungraded || item.correct ? nothing : html`<p>Правильный ответ — ${answerText(q)}</p>`}
             <p>${q.explanation}</p>
             ${q.variant ? html`<small>Тренировочное объяснение</small>` : nothing}
           </section>`
@@ -1055,7 +1056,7 @@ function list(ids) {
             ${q.variant ? 'Официальные вопросы · ' : ''}${questionNumber(q)}.
             ${q.text}
           </summary>
-          ${questionCode(q)}
+          ${questionDetails(q)}
           <p>
             <strong>${answerText(q)}</strong>
           </p>

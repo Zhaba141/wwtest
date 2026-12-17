@@ -159,9 +159,7 @@ test('Официальный вариант, сохранение двух по�
     const q = official[i]
     await expect(page.locator('.panel h2')).toHaveText(q.text)
     const selected =
-      i === 0
-        ? q.options[1]
-        : q.options.find((o) => o.id === (q.alsoCorrect?.[0] || q.correctId))
+      i === 0 ? q.options[1] : q.options.find((o) => o.id === q.correctId)
     await page
       .locator('.options')
       .getByText(selected.text, { exact: true })
@@ -178,9 +176,7 @@ test('Официальный вариант, сохранение двух по�
       await button('Официальные вопросы').click()
       await button('Продолжить тест').click()
     }
-    await expect(page.locator('.options .right')).toHaveCount(
-      q.alsoCorrect ? 2 : 1,
-    )
+    await expect(page.locator('.options .right')).toHaveCount(1)
     await expect(page.locator('.explain')).toContainText(q.explanation)
     await button(i === 24 ? 'Показать результат' : 'Следующий вопрос').click()
   }
@@ -498,17 +494,13 @@ test('Дискретная математика — оценка, восстан
       const choice =
         q.number === 3
           ? q.options[0]
-          : q.options.find(
-              (o) => o.id === (q.alsoCorrect?.at(-1) || q.correctId),
-            )
+          : q.options.find((o) => o.id === q.correctId)
       await page
         .locator('.options')
         .getByText(choice.text, { exact: true })
         .click()
       await button('Проверить').click()
-      await expect(page.locator('.options .right')).toHaveCount(
-        1 + (q.alsoCorrect?.length || 0),
-      )
+      await expect(page.locator('.options .right')).toHaveCount(1)
     }
     await expect(page.locator('.explain')).toContainText(q.explanation)
     await button(
@@ -648,4 +640,52 @@ test('Проектирование ИС — разбор R-03, продолже�
   await expect(page.locator('.empty')).toContainText(
     'Пока нет завершённых тестов',
   )
+})
+
+test('Проектирование ИС — один правильный ответ, в том числе после перезагрузки', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 820 })
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const key = 'wwtest:v1:guest:is-design'
+  const q = design.find((q) => q.variant === 1 && q.number === 15)
+  const old = q.options.find(
+    (o) => o.text === 'Неверная схема связи между объектами',
+  )
+  const current = 'Недостаточное понимание предметной области'
+  await page.goto('./?subject=is-design#official')
+  await page.locator('.entry > summary').nth(14).click()
+  await page.locator('.solution summary').nth(14).click()
+  await expect(page.locator('.solution strong').nth(14)).toHaveText(current)
+  await button('Начать тест').click()
+  await page.evaluate((key) => {
+    const state = JSON.parse(localStorage.getItem(key))
+    state.officialAttempt.index = 14
+    localStorage.setItem(key, JSON.stringify(state))
+  }, key)
+  await page.reload()
+  await expect(page.locator('.clarification')).toContainText(
+    'анализе деятельности',
+  )
+  await page.locator('.options').getByText(current, { exact: true }).click()
+  await page.locator('.options').getByText(old.text, { exact: true }).click()
+  await expect(page.locator('.options .selected')).toHaveCount(1)
+  await button('Проверить').click()
+  await page.reload()
+  await expect(page.locator('.options .right span')).toHaveText(current)
+  await expect(page.locator('.options .wrong span')).toHaveText(old.text)
+  await expect(page.locator('.explain')).toContainText('Неверно')
+  await expect(page.locator('.options button:disabled')).toHaveCount(5)
+  await page.evaluate((key) => {
+    const state = JSON.parse(localStorage.getItem(key))
+    state.officialAttempt.items[14].correct = true
+    state.mistakes = {}
+    localStorage.setItem(key, JSON.stringify(state))
+  }, key)
+  await page.reload()
+  await expect(page.locator('.explain')).toContainText(
+    'зачтён по прежнему ключу',
+  )
+  await expect(page.locator('.options .right span')).toHaveText(current)
+  await expect(page.locator('.options .wrong')).toHaveCount(0)
 })
