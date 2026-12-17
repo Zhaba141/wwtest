@@ -448,10 +448,7 @@ test('Дискретная математика — выбор на телефо
     const pool = discrete.filter((q) => q.variant === v)
     await expect(page.locator('.entry')).toHaveCount(25)
     await expect(page.locator('.entry > summary')).toHaveText(
-      pool.map(
-        (q) =>
-          '№ ' + q.number + '. ' + q.text + (q.ungraded ? ' Без оценки' : ''),
-      ),
+      pool.map((q) => '№ ' + q.number + '. ' + q.text),
     )
     await expect(page.locator('.entry li')).toHaveText(
       pool.flatMap((q) => q.options.map((o) => o.text)),
@@ -485,38 +482,32 @@ test('Дискретная математика — оценка, восстан
   await button('Начать тест').click()
   for (const q of discrete.slice(0, 25)) {
     await expect(page.locator('.panel h2')).toHaveText(q.text)
-    if (q.ungraded) {
-      await expect(page.locator('.options button:disabled')).toHaveCount(5)
-      await button('Показать разбор').click()
-      if (q.number === 2) await page.reload()
-      await expect(page.locator('.explain')).toContainText('Разбор задания')
-    } else {
-      const choice =
-        q.number === 3
-          ? q.options[0]
-          : q.options.find((o) => o.id === q.correctId)
-      await page
-        .locator('.options')
-        .getByText(choice.text, { exact: true })
-        .click()
-      await button('Проверить').click()
-      await expect(page.locator('.options .right')).toHaveCount(1)
-    }
+    await expect(button('Проверить')).toBeDisabled()
+    const option = q.options.find(
+      (o) => (o.id === q.correctId) !== (q.number === 2),
+    )
+    await page
+      .locator('.options')
+      .getByText(option.text, { exact: true })
+      .click()
+    await button('Проверить').click()
+    if (q.number === 2) await page.reload()
+    await expect(page.locator('.options .right')).toHaveCount(1)
+    await expect(page.locator('.options .right span')).toHaveText(
+      q.options.find((o) => o.id === q.correctId).text,
+    )
     await expect(page.locator('.explain')).toContainText(q.explanation)
     await button(
       q.number === 25 ? 'Показать результат' : 'Следующий вопрос',
     ).click()
   }
-  await expect(page.locator('.summary')).toContainText('95,65%')
-  await expect(page.locator('.summary')).toContainText('Без оценки — 2')
+  await expect(page.locator('.summary')).toContainText('96%')
+  await expect(page.locator('.summary')).toContainText('Верно — 24 из 25')
   await page.locator('nav button').nth(1).click()
   await expect(page.locator('.panel h2')).toContainText('1 вопрос')
   await page.locator('.row .primary').click()
-  await expect(page.locator('.panel h2')).toHaveText(discrete[2].text)
-  await page
-    .locator('.options')
-    .getByText(discrete[2].options[3].text, { exact: true })
-    .click()
+  await expect(page.locator('.panel h2')).toHaveText(discrete[1].text)
+  await page.locator('.options').getByText('1560', { exact: true }).click()
   await button('Проверить').click()
   await button('Показать результат').click()
   await button('Ошибки').click()
@@ -526,7 +517,7 @@ test('Дискретная математика — оценка, восстан
   await button('История').click()
   await expect(page.locator('.record')).toHaveCount(2)
   await expect(page.locator('.record').last()).toContainText('25 вопросов')
-  await expect(page.locator('.record').last()).toContainText('Без оценки — 2')
+  await expect(page.locator('.record').last()).toContainText('96%')
 })
 
 const design = JSON.parse(
@@ -564,7 +555,7 @@ test('Проектирование ИС — каталог, выбор вари�
   await expect(page.locator('.entry')).toHaveCount(1)
   await page.locator('.entry > summary').click()
   await page.locator('.solution summary').click()
-  await expect(page.locator('.solution')).toContainText('без оценки')
+  await expect(page.locator('.solution strong')).toHaveText('Изменение статуса')
   await picker.selectOption({ label: 'Вариант 12' })
   await expect(page.locator('.entry')).toHaveCount(25)
   await button('Вперемешку').click()
@@ -590,7 +581,7 @@ test('Проектирование ИС — каталог, выбор вари�
   expect(new Set(ids).size).toBe(284)
 })
 
-test('Проектирование ИС — разбор R-03, продолжение, результат, ошибки и история', async ({
+test('Проектирование ИС — проверка R-03, продолжение, результат, ошибки и история', async ({
   page,
 }) => {
   const button = (name) => page.getByRole('button', { name, exact: true })
@@ -600,32 +591,32 @@ test('Проектирование ИС — разбор R-03, продолже�
   const pool = design.filter((q) => q.variant === 12)
   for (const q of pool) {
     await expect(page.locator('.panel h2')).toHaveText(q.text)
-    if (q.ungraded) {
-      await button('Показать разбор').click()
-      await page.reload()
-      await expect(page.locator('.explain')).toContainText('R-03')
-    } else {
-      const option = q.options.find(
-        (o) => (o.id === q.correctId) !== (q.number === 1),
-      )
-      await page
-        .locator('.options')
-        .getByText(option.text, { exact: true })
-        .click()
-      await button('Проверить').click()
-    }
+    await expect(button('Проверить')).toBeDisabled()
+    const option = q.options.find(
+      (o) => (o.id === q.correctId) !== (q.number === 5),
+    )
+    await page
+      .locator('.options')
+      .getByText(option.text, { exact: true })
+      .click()
+    await button('Проверить').click()
+    if (q.number === 5) await page.reload()
+    await expect(page.locator('.options .right')).toHaveCount(1)
+    await expect(page.locator('.options .right span')).toHaveText(
+      q.options.find((o) => o.id === q.correctId).text,
+    )
     await expect(page.locator('.explain')).toContainText(q.explanation)
     await button(
       q.number === 25 ? 'Показать результат' : 'Следующий вопрос',
     ).click()
   }
-  await expect(page.locator('.summary')).toContainText('95,83%')
-  await expect(page.locator('.summary')).toContainText('Без оценки — 1')
+  await expect(page.locator('.summary')).toContainText('96%')
+  await expect(page.locator('.summary')).toContainText('Верно — 24 из 25')
   await button('Повторить ошибки').click()
-  const first = pool[0]
+  const missed = pool[4]
   await page
     .locator('.options')
-    .getByText(first.options.find((o) => o.id === first.correctId).text, {
+    .getByText(missed.options.find((o) => o.id === missed.correctId).text, {
       exact: true,
     })
     .click()
@@ -688,4 +679,45 @@ test('Проектирование ИС — один правильный отв
   )
   await expect(page.locator('.options .right span')).toHaveText(current)
   await expect(page.locator('.options .wrong')).toHaveCount(0)
+})
+
+test('Проектирование ИС — в старой попытке пропущенный вопрос возвращается для ответа', async ({
+  page,
+}) => {
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await page.goto('./?subject=is-design#official')
+  await page.getByRole('combobox').selectOption({ label: 'Вариант 12' })
+  await button('Начать тест').click()
+  const pool = design.filter((q) => q.variant === 12)
+  await page.evaluate((pool) => {
+    const key = 'wwtest:v1:guest:is-design'
+    const profile = JSON.parse(localStorage.getItem(key))
+    const a = profile.officialAttempt
+    a.index = 6
+    for (let i = 0; i < 6; i++) {
+      Object.assign(
+        a.items[i],
+        { checked: true },
+        i === 4
+          ? { ungraded: true }
+          : { selected: pool[i].correctId, correct: true },
+      )
+    }
+    a.items[6].selected = pool[6].correctId
+    localStorage.setItem(key, JSON.stringify(profile))
+  }, pool)
+  await page.reload()
+  await expect(page.locator('.panel h2')).toHaveText(pool[4].text)
+  await expect(page.locator('progress')).toHaveAttribute('value', '5')
+  await page
+    .locator('.options')
+    .getByText('Изменение статуса', { exact: true })
+    .click()
+  await button('Проверить').click()
+  await expect(page.locator('.explain')).toContainText('Верно!')
+  await button('Следующий вопрос').click()
+  await expect(page.locator('.panel h2')).toHaveText(pool[6].text)
+  await expect(page.locator('.options .selected span')).toHaveText(
+    pool[6].options.find((o) => o.id === pool[6].correctId).text,
+  )
 })

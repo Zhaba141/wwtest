@@ -24,7 +24,7 @@ export function uniqueQuestions(pool) {
 }
 
 export function isAnswer(q, id) {
-  return !q.ungraded && id === q.correctId
+  return id != null && id === q.correctId
 }
 
 export function createAttempt(
@@ -49,11 +49,6 @@ export function createAttempt(
 
 export function check(item, question) {
   if (item.checked || item.id !== question.id) return false
-  if (question.ungraded) {
-    item.ungraded = true
-    item.checked = true
-    return true
-  }
   if (!item.order.includes(item.selected)) return false
   item.correct = isAnswer(question, item.selected)
   item.checked = true
@@ -70,21 +65,20 @@ export function grade(correct, total) {
 
 export function complete(attempt) {
   if (attempt.items.some((i) => !i.checked)) throw Error('Тест ещё не закончен')
-  const scored = attempt.items.filter((i) => !i.ungraded)
-  const ungraded = attempt.items.length - scored.length
+  const errors = attempt.items.filter((i) => !i.correct).map((i) => i.id)
+  const total = attempt.items.length
   return {
     id: attempt.id,
-    ...(ungraded ? { ungraded } : {}),
     review: attempt.review,
     ...(attempt.source ? { source: attempt.source } : {}),
     time: Date.now(),
-    ...grade(scored.filter((i) => i.correct).length, scored.length),
-    errors: scored.filter((i) => !i.correct).map((i) => i.id),
+    ...grade(total - errors.length, total),
+    errors,
   }
 }
 
 export function updateMistakes(state, item, review) {
-  if (!item.checked || item.ungraded || (item.correct && !review)) return
+  if (!item.checked || (item.correct && !review)) return
   const time = Math.max(Date.now(), (state.mistakes[item.id]?.time || 0) + 1)
   state.mistakes[item.id] = { time, active: !item.correct }
 }

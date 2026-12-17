@@ -85,7 +85,9 @@ function write(key, value) {
   }
 }
 async function json(file) {
-  const r = await fetch(import.meta.env.BASE_URL + 'data/' + file + '.json')
+  const r = await fetch(import.meta.env.BASE_URL + 'data/' + file + '.json', {
+    cache: 'no-cache',
+  })
   if (!r.ok) throw Error(file)
   return r.json()
 }
@@ -131,10 +133,7 @@ const testSizes = (
 const slot = (i) => (i === OFFICIAL ? 'officialAttempt' : 'attempt')
 const questionNumber = (q) =>
   q.variant ? `Вариант ${q.variant} · № ${q.number}` : `№ ${q.id}`
-const answerText = (q) =>
-  q.ungraded
-    ? 'Нет точного ответа · без оценки'
-    : q.options.find((o) => isAnswer(q, o.id)).text
+const answerText = (q) => q.options.find((o) => isAnswer(q, o.id)).text
 const attemptTitle = (a) => {
   const title = a.source || (a.review ? 'Повторение' : 'Тест')
   return course.officialPending
@@ -166,6 +165,17 @@ const sync = () => {
 // Старые попытки из тренировочного сборника остаются доступны в «Тестах».
 function readProfile(key) {
   const profile = read(key, { history: {}, mistakes: {} })
+  // В старых незавершённых тестах просмотр разбора заменял ответ.
+  const attempt = profile.officialAttempt
+  if (attempt?.items.some((item) => item.ungraded)) {
+    for (const item of attempt.items) {
+      if (!item.ungraded) continue
+      delete item.ungraded
+      item.checked = false
+    }
+    attempt.index = attempt.items.findIndex((item) => !item.checked)
+    write(key, profile)
+  }
   if (course.officialPending && profile.officialAttempt) {
     const target = profile.attempt ? 'savedAttempt' : 'attempt'
     profile[target] = profile.officialAttempt
@@ -715,7 +725,6 @@ function officialPage() {
   }
   const a = state.officialAttempt
   const pool = officialPool()
-  const ungraded = pool.some((q) => q.ungraded)
   function chooseVariant(v) {
     variant = v
     query = ''
@@ -843,8 +852,8 @@ function officialPage() {
           >${
             course.sharedBank
               ? 'Вопросы, ответы и объяснения взяты из сборника. Очередь ошибок общая с вкладкой «Тесты».'
-              : 'Вопросы и варианты ответов взяты из файла. В нём нет ключа, поэтому ответы и пояснения для самопроверки — тренировочные.'
-          }${ungraded ? ' Задания, где недостаточно данных для проверки, отмечены «Без оценки» и не влияют на результат.' : ''}</span
+              : 'В исходном файле нет ключа. Ответы и объяснения тренировочные. В каждом вопросе один верный вариант.'
+          }${course.answerNote || ''}</span
         >
       </div>
     </section>
@@ -876,7 +885,6 @@ function officialPage() {
             <summary>
               ${variant && q.variant ? '№ ' + q.number : questionNumber(q)}.
               ${q.text}
-              ${q.ungraded ? html`<small>Без оценки</small>` : nothing}
             </summary>
             ${questionDetails(q)}
             <ol>
@@ -899,6 +907,9 @@ function quiz() {
     q = byId.get(item.id)
   const pos = a.index + 1,
     total = a.items.length
+  const nextIndex = a.items.findIndex(
+    (other, i) => i > a.index && !other.checked,
+  )
   // Не меняем уже начисленный балл при возобновлении старой попытки.
   const previousKey =
     item.checked && item.correct && !isAnswer(q, item.selected)
@@ -913,14 +924,14 @@ function quiz() {
     }
     save()
     paint()
-    if (!item.ungraded && (!item.correct || a.review)) sync()
+    if (!item.correct || a.review) sync()
     requestAnimationFrame(() =>
       document.querySelector('.actions')?.scrollIntoView({ block: 'nearest' }),
     )
   }
   function next() {
     if (!item.checked) return
-    if (pos === total) {
+    if (nextIndex === -1) {
       result = complete(a)
       state.history[result.id] = result
       delete state[slot(tab)]
@@ -932,7 +943,7 @@ function quiz() {
       go(tab, 'result')
       sync()
     } else {
-      a.index++
+      a.index = nextIndex
       save()
       paint()
       window.scrollTo(0, 0)
@@ -946,18 +957,20 @@ function quiz() {
         ${tab === OFFICIAL ? 'Официальные вопросы' : q.section}</small
       >
     </div>
-    <progress max=${total} value=${a.index + Number(item.checked)}></progress>
+    <progress
+      max=${total}
+      value=${a.items.filter((i) => i.checked).length}
+    ></progress>
     <h2>${q.text}</h2>
     ${questionDetails(q)}
-    ${q.ungraded ? html`<p class="ungraded">Без оценки · По материалам файла нельзя установить точный ответ. Откройте разбор, чтобы узнать почему.</p>` : nothing}
     <div class="options">
       ${item.order.map((id, i) => {
         const selected = item.selected === id,
           right = item.checked && isAnswer(q, id),
-          wrong = item.checked && !q.ungraded && selected && !item.correct
+          wrong = item.checked && selected && !item.correct
         return html`<button
           class=${right ? 'right' : wrong ? 'wrong' : selected ? 'selected' : ''}
-          ?disabled=${item.checked || q.ungraded}
+          ?disabled=${item.checked}
           aria-pressed=${selected}
           @click=${() => {
             if (!item.checked) {
@@ -977,12 +990,12 @@ function quiz() {
       item.checked
         ? html`<section
             role="status"
-            class="explain ${q.ungraded ? 'ungraded' : item.correct ? 'right' : 'wrong'}"
+            class="explain ${item.correct ? 'right' : 'wrong'}"
           >
             <strong
-              >${q.ungraded ? 'Разбор задания' : previousKey ? 'Ответ зачтён по прежнему ключу' : item.correct ? 'Верно!' : 'Неверно'}</strong
+              >${previousKey ? 'Ответ зачтён по прежнему ключу' : item.correct ? 'Верно!' : 'Неверно'}</strong
             >
-            ${previousKey ? html`<p>Теперь засчитывается только один вариант — ${answerText(q)}.</p>` : q.ungraded || item.correct ? nothing : html`<p>Правильный ответ — ${answerText(q)}</p>`}
+            ${previousKey ? html`<p>Теперь засчитывается только один вариант — ${answerText(q)}.</p>` : item.correct ? nothing : html`<p>Правильный ответ — ${answerText(q)}</p>`}
             <p>${q.explanation}</p>
             ${q.variant ? html`<small>Тренировочное объяснение</small>` : nothing}
           </section>`
@@ -992,16 +1005,15 @@ function quiz() {
       ${
         item.checked
           ? html`<button class="primary" @click=${next}>
-              ${pos === total ? 'Показать результат' : 'Следующий вопрос'}
+              ${nextIndex === -1 ? 'Показать результат' : 'Следующий вопрос'}
               ${icon(ArrowRight)}
             </button>`
           : html`<button
               class="primary"
-              ?disabled=${!q.ungraded && !item.selected}
+              ?disabled=${!item.selected}
               @click=${verify}
             >
-              ${q.ungraded ? 'Показать разбор' : 'Проверить'}
-              ${icon(q.ungraded ? BookOpen : Check)}
+              Проверить ${icon(Check)}
             </button>`
       }
     </div>
@@ -1009,7 +1021,7 @@ function quiz() {
 }
 function grading(current) {
   return html`<p>
-      Процент = число верных ответов / число оцениваемых вопросов × 100. Оценка
+      Процент = число верных ответов / общее число вопросов × 100. Оценка
       определяется до округления. Шкала тренировочная.
     </p>
     <div class="grades">
@@ -1024,7 +1036,6 @@ function results() {
       <div>
         <h2>${format(result.percent)}%</h2>
         Верно — ${result.correct} из ${result.total} · Ошибок — ${result.wrong}
-        ${result.ungraded ? html`<small>Без оценки — ${result.ungraded}</small>` : nothing}
       </div>
     </div>
     <h3>Тренировочная шкала</h3>
@@ -1117,18 +1128,12 @@ function historyPage() {
         html`<article class="record">
           <div class="between">
             <div>
-              <strong
-                >${attemptTitle(r)} ·
-                ${questions(r.total + (r.ungraded || 0))}</strong
-              >
+              <strong>${attemptTitle(r)} · ${questions(r.total)}</strong>
               <small
                 >${new Date(r.time).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })}</small
               >
             </div>
-            <div>
-              Верно — ${r.correct} · Ошибок —
-              ${r.wrong}${r.ungraded ? html`<small>Без оценки — ${r.ungraded}</small>` : nothing}
-            </div>
+            <div>Верно — ${r.correct} · Ошибок — ${r.wrong}</div>
             <strong
               >${format(r.percent)}% · оценка
               ${grade(r.correct, r.total).mark}</strong

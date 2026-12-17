@@ -32,10 +32,7 @@ test('Каталог, 15 тем, полный банк, уникальные ID,
     for (const q of qs) {
       assert.ok(q.text && q.explanation && q.options.length >= 2)
       assert.equal(new Set(q.options.map((o) => o.id)).size, q.options.length)
-      assert.equal(
-        q.options.filter((o) => o.id === q.correctId).length,
-        q.ungraded ? 0 : 1,
-      )
+      assert.equal(q.options.filter((o) => o.id === q.correctId).length, 1)
     }
   }
   assert.equal(data('ml/notes').topics.length, 15)
@@ -182,7 +179,7 @@ test('Java — оба раздела, 60 уникальных заданий, к
   }
 })
 
-test('Дискретная математика — четыре варианта, совпадения, разбор без оценки', () => {
+test('Дискретная математика — четыре варианта, совпадения, проверка всех 25 ответов', () => {
   const qs = data('discrete/official')
   assert.equal(
     data('catalog').find((c) => c.id === 'discrete').officialOnly,
@@ -200,23 +197,19 @@ test('Дискретная математика — четыре вариант�
       assert.equal(q.number, i + 1)
       assert.equal(q.options.length, 5)
       const item = a.items[i]
-      const ids = q.ungraded ? [] : [q.correctId]
-      for (const id of ids) assert.ok(item.order.includes(id))
+      assert.ok(item.order.includes(q.correctId))
       const key = questionKey(q)
-      const accepted = q.options
-        .filter((o) => ids.includes(o.id))
-        .map((o) => o.text)
-        .sort()
+      const accepted = q.options.find((o) => o.id === q.correctId).text
       if (answers.has(key)) assert.deepEqual(accepted, answers.get(key))
       answers.set(key, accepted)
-      if (!q.ungraded) item.selected = ids.at(-1)
+      item.selected = q.correctId
       assert.ok(check(item, q))
       assert.equal(check(item, q), false)
       updateMistakes(state, item, false)
     }
     const record = complete(a)
-    assert.equal(record.ungraded, [2, 1, 3, 1][v - 1])
-    assert.equal(record.correct, 25 - record.ungraded)
+    assert.equal(record.total, 25)
+    assert.equal(record.correct, 25)
     assert.equal(record.percent, 100)
     assert.deepEqual(record.errors, [])
     assert.deepEqual(state.mistakes, {})
@@ -230,7 +223,7 @@ test('Проектирование ИС — 33 варианта, стабиль�
   assert.equal(qs.length, 825)
   assert.equal(uniqueQuestions(qs).length, 284)
   assert.deepEqual(
-    qs.filter((q) => q.ungraded).map((q) => [q.variant, q.number]),
+    qs.filter((q) => q.text.includes('R-03')).map((q) => [q.variant, q.number]),
     [
       [12, 5],
       [29, 6],
@@ -246,24 +239,19 @@ test('Проектирование ИС — 33 варианта, стабиль�
       assert.equal(q.number, i + 1)
       assert.equal(q.options.length, 5)
       assert.equal(new Set(q.options.map((o) => o.text)).size, 5)
-      const ids = q.ungraded ? [] : [q.correctId]
-      const texts = q.options
-        .filter((o) => ids.includes(o.id))
-        .map((o) => o.text)
-        .sort()
-      assert.equal(texts.length, ids.length)
-      if (key.has(questionKey(q)))
-        assert.deepEqual(texts, key.get(questionKey(q)))
-      key.set(questionKey(q), texts)
+      const answer = q.options.find((o) => o.id === q.correctId).text
+      if (q.text.includes('R-03')) assert.equal(answer, 'Изменение статуса')
+      if (key.has(questionKey(q))) assert.equal(answer, key.get(questionKey(q)))
+      key.set(questionKey(q), answer)
       const item = a.items[i]
-      item.selected = ids.at(-1) ?? null
+      item.selected = q.correctId
       assert.ok(check(item, q))
     }
-    assert.equal(complete(a).percent, 100)
+    assert.equal(complete(a).correct, 25)
   }
 })
 
-test('У каждого оцениваемого вопроса один ответ при любом порядке вариантов', () => {
+test('У каждого вопроса один ответ при любом порядке вариантов', () => {
   for (const course of data('catalog')) {
     const files = new Set([
       ...(course.officialOnly ? [] : ['questions']),
@@ -274,8 +262,10 @@ test('У каждого оцениваемого вопроса один отв�
         assert.ok(!('alsoCorrect' in q))
         const item = createAttempt([q], 1).items[0]
         const accepted = item.order.filter((id) => isAnswer(q, id))
-        assert.deepEqual(accepted, q.ungraded ? [] : [q.correctId])
-        if (q.ungraded) continue
+        assert.ok(!('ungraded' in q))
+        assert.deepEqual(accepted, [q.correctId])
+        assert.equal(check(item, q), false)
+        assert.equal(item.checked, false)
         for (const selected of item.order) {
           const copy = { ...item, selected }
           assert.ok(check(copy, q))
