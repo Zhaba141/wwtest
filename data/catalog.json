@@ -15,5 +15,11 @@
     "title": "Дискретная математика",
     "officialFile": "official",
     "officialOnly": true
+  },
+  {
+    "id": "is-design",
+    "title": "Проектирование информационных систем",
+    "officialFile": "official",
+    "officialOnly": true
   }
 ]
