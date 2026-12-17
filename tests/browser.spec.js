@@ -482,6 +482,11 @@ test('Дискретная математика — оценка, восстан
   await button('Начать тест').click()
   for (const q of discrete.slice(0, 25)) {
     await expect(page.locator('.panel h2')).toHaveText(q.text)
+    if (q.number === 2) {
+      expect(
+        (await page.locator('.options button span').allTextContents()).sort(),
+      ).toEqual(['120', '24', '360', '504', '720'])
+    }
     await expect(button('Проверить')).toBeDisabled()
     const option = q.options.find(
       (o) => (o.id === q.correctId) !== (q.number === 2),
@@ -507,7 +512,7 @@ test('Дискретная математика — оценка, восстан
   await expect(page.locator('.panel h2')).toContainText('1 вопрос')
   await page.locator('.row .primary').click()
   await expect(page.locator('.panel h2')).toHaveText(discrete[1].text)
-  await page.locator('.options').getByText('1560', { exact: true }).click()
+  await page.locator('.options').getByText('720', { exact: true }).click()
   await button('Проверить').click()
   await button('Показать результат').click()
   await button('Ошибки').click()
@@ -518,6 +523,32 @@ test('Дискретная математика — оценка, восстан
   await expect(page.locator('.record')).toHaveCount(2)
   await expect(page.locator('.record').last()).toContainText('25 вопросов')
   await expect(page.locator('.record').last()).toContainText('96%')
+})
+
+test('Дискретная математика — восстановленный вариант не наследует выбор другого текста', async ({
+  page,
+}) => {
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await page.goto('./?subject=discrete#official')
+  await button('Начать тест').click()
+  await page.evaluate((first) => {
+    const k = 'wwtest:v1:guest:discrete'
+    const profile = JSON.parse(localStorage.getItem(k))
+    const a = profile.officialAttempt
+    Object.assign(a.items[0], { checked: true, correct: true, selected: first })
+    a.index = 1
+    delete a.items[1].optionRevision
+    a.items[1].selected = 'official-1-2-3'
+    localStorage.setItem(k, JSON.stringify(profile))
+  }, discrete[0].correctId)
+  await page.reload()
+  await expect(button('Проверить')).toBeDisabled()
+  await page.locator('.options').getByText('504', { exact: true }).click()
+  await page.reload()
+  await expect(page.locator('.options .selected span')).toHaveText('504')
+  await button('Проверить').click()
+  await expect(page.locator('.options .right span')).toHaveText('720')
+  await expect(page.locator('.explain')).toContainText('1560')
 })
 
 const design = JSON.parse(

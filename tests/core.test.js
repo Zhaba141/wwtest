@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
@@ -177,6 +178,21 @@ test('Java — оба раздела, 60 уникальных заданий, к
     }
     assert.equal(complete(a).mark, 5)
   }
+})
+
+test('Дискретная математика — исходные 100 вопросов и 500 вариантов ответа в порядке файла', () => {
+  // Эталон получен из «Вставленный текст.txt» после очистки служебных строк и U+2800.
+  // Правки ключа и пояснений не должны менять текст, порядок или повторы.
+  const rows = data('discrete/official').map((q) => [
+    q.variant,
+    q.number,
+    q.text,
+    q.options.map((o) => o.text),
+  ])
+  assert.equal(
+    createHash('sha256').update(JSON.stringify(rows)).digest('hex'),
+    '1d653889c58def266c29df2ec31172426e90ac46ef7a1c6017d50bc1c73924c3',
+  )
 })
 
 test('Дискретная математика — четыре варианта, совпадения, проверка всех 25 ответов', () => {

@@ -40,6 +40,7 @@ export function createAttempt(
     index: 0,
     items: (sourceOrder ? pool : shuffle(pool)).slice(0, count).map((q) => ({
       id: q.id,
+      ...(q.optionRevision ? { optionRevision: q.optionRevision } : {}),
       order: shuffle(q.options.map((o) => o.id)),
       selected: null,
       checked: false,

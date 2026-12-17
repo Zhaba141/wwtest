@@ -176,6 +176,14 @@ function readProfile(key) {
     attempt.index = attempt.items.findIndex((item) => !item.checked)
     write(key, profile)
   }
+  // Не переносим старый выбор на другой текст под тем же ID.
+  for (const item of attempt?.items ?? []) {
+    const revision = byId.get(item.id)?.optionRevision
+    if (!revision || revision === item.optionRevision) continue
+    if (item.checked) item.previousOptions = true
+    item.selected = null
+    item.optionRevision = revision
+  }
   if (course.officialPending && profile.officialAttempt) {
     const target = profile.attempt ? 'savedAttempt' : 'attempt'
     profile[target] = profile.officialAttempt
@@ -993,9 +1001,9 @@ function quiz() {
             class="explain ${item.correct ? 'right' : 'wrong'}"
           >
             <strong
-              >${previousKey ? 'Ответ зачтён по прежнему ключу' : item.correct ? 'Верно!' : 'Неверно'}</strong
+              >${item.previousOptions ? (item.correct ? 'Балл за прежний ответ сохранён' : 'Прежний ответ был неверным') : previousKey ? 'Ответ зачтён по прежнему ключу' : item.correct ? 'Верно!' : 'Неверно'}</strong
             >
-            ${previousKey ? html`<p>Теперь засчитывается только один вариант — ${answerText(q)}.</p>` : item.correct ? nothing : html`<p>Правильный ответ — ${answerText(q)}</p>`}
+            ${item.previousOptions ? html`<p>Восстановлены варианты из файла. Ответ для тренировки — ${answerText(q)}.</p>` : previousKey ? html`<p>Теперь засчитывается только один вариант — ${answerText(q)}.</p>` : item.correct ? nothing : html`<p>Правильный ответ — ${answerText(q)}</p>`}
             <p>${q.explanation}</p>
             ${q.variant ? html`<small>Тренировочное объяснение</small>` : nothing}
           </section>`
