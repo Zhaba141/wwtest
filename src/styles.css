@@ -1113,3 +1113,31 @@ aside button:hover {
 .entry li {
   white-space: pre-wrap;
 }
+
+.ungraded {
+  background: var(--soft);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+@media (min-width: 1001px) {
+  .variants:has(button:nth-child(5)) {
+    grid-template-columns: repeat(5, 1fr);
+  }
+  .variants:has(button:nth-child(5)) button {
+    padding-inline: 12px;
+    gap: 6px;
+  }
+}
+@media (max-width: 1000px) {
+  .variants:has(button:nth-child(5)) button:last-child {
+    grid-column: 1 / -1;
+    justify-content: center;
+  }
+}
+@media (max-width: 660px) {
+  nav:has(button:last-child:nth-child(3)) button:first-child {
+    flex: 1.8;
+    white-space: normal;
+    line-height: 1.15;
+  }
+}

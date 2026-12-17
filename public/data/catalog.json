@@ -9,5 +9,11 @@
     "title": "Программирование на языке Java",
     "officialPending": true,
     "source": "Java-Exam-60.docx"
+  },
+  {
+    "id": "discrete",
+    "title": "Дискретная математика",
+    "officialFile": "official",
+    "officialOnly": true
   }
 ]

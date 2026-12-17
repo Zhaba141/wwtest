@@ -9,7 +9,9 @@ export function shuffle(values) {
   return a
 }
 
-export const questionKey = (q) => JSON.stringify([q.text, q.code])
+// Одинаковые формулировки могут проверять разные наборы утверждений.
+export const questionKey = (q) =>
+  JSON.stringify([q.text, q.code, q.options.map((o) => o.text).sort()])
 
 export function uniqueQuestions(pool) {
   const seen = new Set()
@@ -22,7 +24,9 @@ export function uniqueQuestions(pool) {
 }
 
 export function isAnswer(q, id) {
-  return id === q.correctId || Boolean(q.alsoCorrect?.includes(id))
+  return (
+    !q.ungraded && (id === q.correctId || Boolean(q.alsoCorrect?.includes(id)))
+  )
 }
 
 export function createAttempt(
@@ -46,12 +50,13 @@ export function createAttempt(
 }
 
 export function check(item, question) {
-  if (
-    item.checked ||
-    item.id !== question.id ||
-    !item.order.includes(item.selected)
-  )
-    return false
+  if (item.checked || item.id !== question.id) return false
+  if (question.ungraded) {
+    item.ungraded = true
+    item.checked = true
+    return true
+  }
+  if (!item.order.includes(item.selected)) return false
   item.correct = isAnswer(question, item.selected)
   item.checked = true
   return true
@@ -67,21 +72,21 @@ export function grade(correct, total) {
 
 export function complete(attempt) {
   if (attempt.items.some((i) => !i.checked)) throw Error('Тест ещё не закончен')
+  const scored = attempt.items.filter((i) => !i.ungraded)
+  const ungraded = attempt.items.length - scored.length
   return {
     id: attempt.id,
+    ...(ungraded ? { ungraded } : {}),
     review: attempt.review,
     ...(attempt.source ? { source: attempt.source } : {}),
     time: Date.now(),
-    ...grade(
-      attempt.items.filter((i) => i.correct).length,
-      attempt.items.length,
-    ),
-    errors: attempt.items.filter((i) => !i.correct).map((i) => i.id),
+    ...grade(scored.filter((i) => i.correct).length, scored.length),
+    errors: scored.filter((i) => !i.correct).map((i) => i.id),
   }
 }
 
 export function updateMistakes(state, item, review) {
-  if (!item.checked || (item.correct && !review)) return
+  if (!item.checked || item.ungraded || (item.correct && !review)) return
   const time = Math.max(Date.now(), (state.mistakes[item.id]?.time || 0) + 1)
   state.mistakes[item.id] = { time, active: !item.correct }
 }

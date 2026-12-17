@@ -428,3 +428,111 @@ test('Старые попытки Java доступны в тестах и не 
     await button('Официальные вопросы').click()
   }
 })
+
+const discrete = JSON.parse(
+  readFileSync('public/data/discrete/official.json', 'utf8'),
+)
+test('Дискретная математика — выбор на телефоне, все варианты и общий тест', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await page.goto('./')
+  await button('Предмет').click()
+  await button('Дискретная математика').click()
+  await expect(page).toHaveURL(/\?subject=discrete#official$/)
+  await expect(page.locator('nav button')).toHaveText([
+    'Официальные вопросы',
+    'Ошибки',
+    'История',
+  ])
+  await expect(page.locator('.key-notice')).toContainText('нет ключа')
+  for (const v of [1, 2, 3, 4]) {
+    await button('Вариант ' + v).click()
+    const pool = discrete.filter((q) => q.variant === v)
+    await expect(page.locator('.entry')).toHaveCount(25)
+    await expect(page.locator('.entry > summary')).toHaveText(
+      pool.map(
+        (q) =>
+          '№ ' + q.number + '. ' + q.text + (q.ungraded ? ' Без оценки' : ''),
+      ),
+    )
+    await expect(page.locator('.entry li')).toHaveText(
+      pool.flatMap((q) => q.options.map((o) => o.text)),
+    )
+  }
+  await button('Вперемешку').click()
+  await expect(page.locator('.entry')).toHaveCount(74)
+  await page.getByRole('searchbox').fill('КОМБИНАТОРИКА')
+  await expect(page.locator('.entry')).toHaveCount(1)
+  await page.locator('.entry > summary').click()
+  await page.locator('.solution summary').click()
+  await expect(page.locator('.solution')).toContainText('389 188 800')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  )
+  await button('74').click()
+  await button('Начать тест').click()
+  await expect(page.locator('.between strong')).toHaveText('Вопрос 1 из 74')
+  await button('Приостановить').click()
+  await page.locator('.course').click()
+  await button(javaTitle).click()
+  await expect(page.locator('.empty h2')).toHaveText(
+    'Официальных вопросов пока нет',
+  )
+})
+test('Дискретная математика — оценка, восстановление, ошибки и история', async ({
+  page,
+}) => {
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await page.goto('./?subject=discrete')
+  await button('Начать тест').click()
+  for (const q of discrete.slice(0, 25)) {
+    await expect(page.locator('.panel h2')).toHaveText(q.text)
+    if (q.ungraded) {
+      await expect(page.locator('.options button:disabled')).toHaveCount(5)
+      await button('Показать разбор').click()
+      if (q.number === 2) await page.reload()
+      await expect(page.locator('.explain')).toContainText('Разбор задания')
+    } else {
+      const choice =
+        q.number === 3
+          ? q.options[0]
+          : q.options.find(
+              (o) => o.id === (q.alsoCorrect?.at(-1) || q.correctId),
+            )
+      await page
+        .locator('.options')
+        .getByText(choice.text, { exact: true })
+        .click()
+      await button('Проверить').click()
+      await expect(page.locator('.options .right')).toHaveCount(
+        1 + (q.alsoCorrect?.length || 0),
+      )
+    }
+    await expect(page.locator('.explain')).toContainText(q.explanation)
+    await button(
+      q.number === 25 ? 'Показать результат' : 'Следующий вопрос',
+    ).click()
+  }
+  await expect(page.locator('.summary')).toContainText('95,65%')
+  await expect(page.locator('.summary')).toContainText('Без оценки — 2')
+  await page.locator('nav button').nth(1).click()
+  await expect(page.locator('.panel h2')).toContainText('1 вопрос')
+  await page.locator('.row .primary').click()
+  await expect(page.locator('.panel h2')).toHaveText(discrete[2].text)
+  await page
+    .locator('.options')
+    .getByText(discrete[2].options[3].text, { exact: true })
+    .click()
+  await button('Проверить').click()
+  await button('Показать результат').click()
+  await button('Ошибки').click()
+  await expect(page.locator('.empty')).toBeVisible()
+  await button('К вариантам').click()
+  await expect(page.locator('.official')).toBeVisible()
+  await button('История').click()
+  await expect(page.locator('.record')).toHaveCount(2)
+  await expect(page.locator('.record').last()).toContainText('25 вопросов')
+  await expect(page.locator('.record').last()).toContainText('Без оценки — 2')
+})

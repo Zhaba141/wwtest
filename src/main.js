@@ -115,7 +115,12 @@ const errors = () =>
   course.sharedBank ? normalErrors() : [...normalErrors(), ...officialErrors()]
 const questionCode = (q) =>
   q.code ? html`<pre class="snippet"><code>${q.code}</code></pre>` : nothing
-const testSizes = (length = bank.length, mixed = false) => [
+const testSizes = (
+  length = course.officialOnly
+    ? uniqueQuestions(course.official).length
+    : bank.length,
+  mixed = false,
+) => [
   ...new Set(
     (mixed ? [25, 50, length] : [25, 50, 100, 150]).map((n) =>
       Math.min(n, length),
@@ -126,10 +131,12 @@ const slot = (i) => (i === OFFICIAL ? 'officialAttempt' : 'attempt')
 const questionNumber = (q) =>
   q.variant ? `Вариант ${q.variant} · № ${q.number}` : `№ ${q.id}`
 const answerText = (q) =>
-  q.options
-    .filter((o) => isAnswer(q, o.id))
-    .map((o) => o.text)
-    .join(' или ')
+  q.ungraded
+    ? 'Нет точного ответа · без оценки'
+    : q.options
+        .filter((o) => isAnswer(q, o.id))
+        .map((o) => o.text)
+        .join(' или ')
 const attemptTitle = (a) => {
   const title = a.source || (a.review ? 'Повторение' : 'Тест')
   return course.officialPending
@@ -193,6 +200,7 @@ function choose(item) {
   const url = new URL(location.href)
   if (item === catalog[0]) url.searchParams.delete('subject')
   else url.searchParams.set('subject', item.id)
+  if (item.officialOnly) url.hash = '#official'
   if (!hasOfficialTab(item) && url.hash === '#official') url.hash = ''
   window.history.replaceState(null, '', url)
   bank = item.bank
@@ -206,6 +214,11 @@ async function boot() {
   const list = await json('catalog')
   const loaded = await Promise.allSettled(
     list.map(async (item) => {
+      if (item.officialOnly) {
+        const official = await json(item.id + '/' + item.officialFile)
+        if (!official.length) throw Error('Нет официальных вопросов')
+        return { ...item, bank: [], official }
+      }
       const sharedBank = item.officialFile === 'questions'
       const [bank, notes, separate] = await Promise.all([
         json(item.id + '/questions'),
@@ -381,7 +394,7 @@ const statuses = {
   synced: 'Синхронизировано',
 }
 function go(i, m = 'home') {
-  tab = i
+  tab = course.officialOnly && (i === 0 || i === 2) ? OFFICIAL : i
   const hash = tab === OFFICIAL ? '#official' : ''
   if (location.hash !== hash)
     window.history.replaceState(
@@ -426,6 +439,11 @@ function themeButton() {
 }
 function paint() {
   const active = mode === 'quiz'
+  const tabs = course.officialOnly
+    ? [OFFICIAL, 1, 3]
+    : hasOfficialTab(course)
+      ? [0, 1, 2, 3, OFFICIAL]
+      : [0, 1, 2, 3]
   render(
     html` <header>
         <div class="wrap bar">
@@ -433,17 +451,15 @@ function paint() {
             <img src="./logo.svg" alt="" />Зачёт
           </button>
           <nav aria-label="Разделы">
-            ${labels
-              .slice(0, hasOfficialTab(course) ? labels.length : OFFICIAL)
-              .map(
-                (name, i) =>
-                  html` <button
-                    aria-current=${tab === i ? 'page' : nothing}
-                    @click=${() => go(i)}
-                  >
-                    ${icon(icons[i])}${name}${i === 1 && errors().length ? html`<b>${errors().length}</b>` : nothing}
-                  </button>`,
-              )}
+            ${tabs.map(
+              (i) =>
+                html` <button
+                  aria-current=${tab === i ? 'page' : nothing}
+                  @click=${() => go(i)}
+                >
+                  ${icon(icons[i])}${labels[i]}${i === 1 && errors().length ? html`<b>${errors().length}</b>` : nothing}
+                </button>`,
+            )}
           </nav>
           <div class="account-tools">
             ${themeButton()}
@@ -696,6 +712,7 @@ function officialPage() {
   }
   const a = state.officialAttempt
   const pool = officialPool()
+  const ungraded = pool.filter((q) => q.ungraded).length
   const versions = course.sharedBank
     ? ['all', ...new Set(bank.map((q) => q.section).filter(Boolean)), 0]
     : [...new Set(course.official.map((q) => q.variant)), 0]
@@ -795,7 +812,7 @@ function officialPage() {
             course.sharedBank
               ? 'Вопросы, ответы и объяснения взяты из сборника. Очередь ошибок общая с вкладкой «Тесты».'
               : 'Вопросы и варианты ответов взяты из файла. В нём нет ключа, поэтому ответы и пояснения для самопроверки — тренировочные.'
-          }</span
+          }${ungraded ? ' Задания без точного ответа отмечены «Без оценки» и не влияют на результат.' : ''}</span
         >
       </div>
     </section>
@@ -827,6 +844,7 @@ function officialPage() {
             <summary>
               ${variant && q.variant ? '№ ' + q.number : questionNumber(q)}.
               ${q.text}
+              ${q.ungraded ? html`<small>Без оценки</small>` : nothing}
             </summary>
             ${questionCode(q)}
             <ol>
@@ -860,7 +878,7 @@ function quiz() {
     }
     save()
     paint()
-    if (!item.correct || a.review) sync()
+    if (!item.ungraded && (!item.correct || a.review)) sync()
     requestAnimationFrame(() =>
       document.querySelector('.actions')?.scrollIntoView({ block: 'nearest' }),
     )
@@ -896,14 +914,15 @@ function quiz() {
     <progress max=${total} value=${a.index + Number(item.checked)}></progress>
     <h2>${q.text}</h2>
     ${questionCode(q)}
+    ${q.ungraded ? html`<p class="ungraded">Без оценки · Среди вариантов нет точного ответа. Попробуйте решить задание и откройте разбор.</p>` : q.alsoCorrect ? html`<p>Подходят несколько ответов. Выберите один из них.</p>` : nothing}
     <div class="options">
       ${item.order.map((id, i) => {
         const selected = item.selected === id,
           right = item.checked && isAnswer(q, id),
-          wrong = item.checked && selected && !right
+          wrong = item.checked && !q.ungraded && selected && !right
         return html`<button
           class=${right ? 'right' : wrong ? 'wrong' : selected ? 'selected' : ''}
-          ?disabled=${item.checked}
+          ?disabled=${item.checked || q.ungraded}
           aria-pressed=${selected}
           @click=${() => {
             if (!item.checked) {
@@ -923,10 +942,12 @@ function quiz() {
       item.checked
         ? html`<section
             role="status"
-            class="explain ${item.correct ? 'right' : 'wrong'}"
+            class="explain ${q.ungraded ? 'ungraded' : item.correct ? 'right' : 'wrong'}"
           >
-            <strong>${item.correct ? 'Верно!' : 'Неверно'}</strong>
-            ${item.correct ? nothing : html`<p>${q.alsoCorrect ? 'Допустимые ответы' : 'Правильный ответ'} — ${answerText(q)}</p>`}
+            <strong
+              >${q.ungraded ? 'Разбор задания' : item.correct ? 'Верно!' : 'Неверно'}</strong
+            >
+            ${q.ungraded || item.correct ? nothing : html`<p>${q.alsoCorrect ? 'Допустимые ответы' : 'Правильный ответ'} — ${answerText(q)}</p>`}
             <p>${q.explanation}</p>
             ${q.variant ? html`<small>Тренировочное объяснение</small>` : nothing}
           </section>`
@@ -941,10 +962,11 @@ function quiz() {
             </button>`
           : html`<button
               class="primary"
-              ?disabled=${!item.selected}
+              ?disabled=${!q.ungraded && !item.selected}
               @click=${verify}
             >
-              Проверить ${icon(Check)}
+              ${q.ungraded ? 'Показать разбор' : 'Проверить'}
+              ${icon(q.ungraded ? BookOpen : Check)}
             </button>`
       }
     </div>
@@ -952,8 +974,8 @@ function quiz() {
 }
 function grading(current) {
   return html`<p>
-      Процент = число верных ответов / число вопросов × 100. Оценка определяется
-      до округления. Шкала тренировочная.
+      Процент = число верных ответов / число оцениваемых вопросов × 100. Оценка
+      определяется до округления. Шкала тренировочная.
     </p>
     <div class="grades">
       ${scale.map(([mark, min], i) => html`<div class=${mark === current ? 'earned' : nothing}><strong>${mark}</strong><br />${i === scale.length - 1 ? 'ниже ' + scale[i - 1][1] : 'от ' + min}%</div>`)}
@@ -967,6 +989,7 @@ function results() {
       <div>
         <h2>${format(result.percent)}%</h2>
         Верно — ${result.correct} из ${result.total} · Ошибок — ${result.wrong}
+        ${result.ungraded ? html`<small>Без оценки — ${result.ungraded}</small>` : nothing}
       </div>
     </div>
     <h3>Тренировочная шкала</h3>
@@ -985,7 +1008,7 @@ function empty(title, desc, img) {
     <h2>${title}</h2>
     <p>${desc}</p>
     <button class="primary" @click=${() => go(0)}>
-      ${icon(ArrowLeft)} К тестам
+      ${icon(ArrowLeft)} ${course.officialOnly ? 'К вариантам' : 'К тестам'}
     </button>
   </div>`
 }
@@ -1059,12 +1082,18 @@ function historyPage() {
         html`<article class="record">
           <div class="between">
             <div>
-              <strong>${attemptTitle(r)} · ${questions(r.total)}</strong>
+              <strong
+                >${attemptTitle(r)} ·
+                ${questions(r.total + (r.ungraded || 0))}</strong
+              >
               <small
                 >${new Date(r.time).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })}</small
               >
             </div>
-            <div>Верно — ${r.correct} · Ошибок — ${r.wrong}</div>
+            <div>
+              Верно — ${r.correct} · Ошибок —
+              ${r.wrong}${r.ungraded ? html`<small>Без оценки — ${r.ungraded}</small>` : nothing}
+            </div>
             <strong
               >${format(r.percent)}% · оценка
               ${grade(r.correct, r.total).mark}</strong

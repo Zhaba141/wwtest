@@ -5,6 +5,7 @@ import {
   check,
   createAttempt,
   uniqueQuestions,
+  questionKey,
   complete,
   grade,
   updateMistakes,
@@ -18,14 +19,22 @@ test('Каталог, 15 тем, полный банк, уникальные ID,
   const courses = data('catalog')
   assert.equal(new Set(courses.map((c) => c.id)).size, courses.length)
   for (const c of courses) {
-    const qs = data(c.id + '/questions'),
-      notes = data(c.id + '/notes')
-    assert.ok(qs.length && notes.topics.length && notes.intro)
+    const qs = data(
+      c.id + '/' + (c.officialOnly ? c.officialFile : 'questions'),
+    )
+    assert.ok(qs.length)
+    if (!c.officialOnly) {
+      const notes = data(c.id + '/notes')
+      assert.ok(notes.topics.length && notes.intro)
+    }
     assert.equal(new Set(qs.map((q) => q.id)).size, qs.length)
     for (const q of qs) {
       assert.ok(q.text && q.explanation && q.options.length >= 2)
       assert.equal(new Set(q.options.map((o) => o.id)).size, q.options.length)
-      assert.equal(q.options.filter((o) => o.id === q.correctId).length, 1)
+      assert.equal(
+        q.options.filter((o) => o.id === q.correctId).length,
+        q.ungraded ? 0 : 1,
+      )
     }
   }
   assert.equal(data('ml/notes').topics.length, 15)
@@ -174,5 +183,47 @@ test('Java — оба раздела, 60 уникальных заданий, к
       check(item, q)
     }
     assert.equal(complete(a).mark, 5)
+  }
+})
+
+test('Дискретная математика — четыре варианта, совпадения, разбор без оценки', () => {
+  const qs = data('discrete/official')
+  assert.equal(
+    data('catalog').find((c) => c.id === 'discrete').officialOnly,
+    true,
+  )
+  assert.equal(qs.length, 100)
+  assert.equal(uniqueQuestions(qs).length, 74)
+  assert.equal(qs.filter((q) => q.alsoCorrect).length, 14)
+  const answers = new Map()
+  for (const v of [1, 2, 3, 4]) {
+    const pool = qs.filter((q) => q.variant === v)
+    const a = createAttempt(pool, 25, false, true)
+    assert.equal(pool.length, 25)
+    const state = { mistakes: {} }
+    for (const [i, q] of pool.entries()) {
+      assert.equal(q.number, i + 1)
+      assert.equal(q.options.length, 5)
+      const item = a.items[i]
+      const ids = q.ungraded ? [] : [q.correctId, ...(q.alsoCorrect || [])]
+      for (const id of ids) assert.ok(item.order.includes(id))
+      const key = questionKey(q)
+      const accepted = q.options
+        .filter((o) => ids.includes(o.id))
+        .map((o) => o.text)
+        .sort()
+      if (answers.has(key)) assert.deepEqual(accepted, answers.get(key))
+      answers.set(key, accepted)
+      if (!q.ungraded) item.selected = ids.at(-1)
+      assert.ok(check(item, q))
+      assert.equal(check(item, q), false)
+      updateMistakes(state, item, false)
+    }
+    const record = complete(a)
+    assert.equal(record.ungraded, [2, 1, 3, 1][v - 1])
+    assert.equal(record.correct, 25 - record.ungraded)
+    assert.equal(record.percent, 100)
+    assert.deepEqual(record.errors, [])
+    assert.deepEqual(state.mistakes, {})
   }
 })
